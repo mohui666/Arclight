@@ -72,7 +72,12 @@ fn open(path: &Path) -> Result<()> {
     Ok(())
 }
 fn idle(app: &Library, id: &str) -> Result<()> {
-    if app.engine.active(id)? {
+    let busy = if id == "graphics" {
+        app.engine.busy_for_probe(id)?
+    } else {
+        app.engine.active(id)?
+    };
+    if busy {
         return fail("请先退出这个环境里的游戏和客户端，再进行操作。");
     }
     Ok(())
@@ -88,9 +93,9 @@ fn apply(app: &mut Library, req: Request, proxy: EventLoopProxy<Message>) -> Res
         }
         "status" => return app.status(),
         "switchEngine" => {
-            let arm = match (id.as_str(), crate::arm::os_major()) {
-                ("arm", 27..) => true,
-                ("cx", 0..=27) if !cfg!(feature = "arm-only") => false,
+            let host = match (id.as_str(), crate::arm::os_major()) {
+                ("arm", 27..) => crate::Host::Arm64,
+                ("cx", 0..=27) if !cfg!(feature = "arm-only") => crate::Host::WineCx,
                 _ => return fail("所选引擎不适用于当前系统。"),
             };
             if app
@@ -100,7 +105,7 @@ fn apply(app: &mut Library, req: Request, proxy: EventLoopProxy<Message>) -> Res
             {
                 return fail("请等 Windows 程序全部退出后再切换引擎。");
             }
-            let next = Library::open(arm)?;
+            let next = Library::open(host)?;
             runtime::atomic_file(&app.engine.base().join("ui-engine"), id.as_bytes())?;
             *app = next;
         }
@@ -259,6 +264,8 @@ fn apply(app: &mut Library, req: Request, proxy: EventLoopProxy<Message>) -> Res
         }
         "resetWindow" => app.save_window(&app.game(id)?, None)?,
         "engineInfo" => return app.engine.info(),
+        "fontCjk" => app.set_steam_font(crate::DialogFont::Chinese)?,
+        "fontRestore" => app.set_steam_font(crate::DialogFont::Original)?,
         "replay" => {
             idle(app, "graphics")?;
             let cpu = app.replay("cpu", 12_000)?;
@@ -340,7 +347,7 @@ fn apply(app: &mut Library, req: Request, proxy: EventLoopProxy<Message>) -> Res
                 "save" => {
                     let users = folder.join("drive_c/users");
                     let name = app.engine.home.file_name().unwrap_or_default();
-                    let user = if app.engine.arm {
+                    let user = if app.engine.is_arm() {
                         users.join(name)
                     } else {
                         users.join("crossover")

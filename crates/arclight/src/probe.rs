@@ -140,7 +140,11 @@ impl Library {
         }
         let mut report =
             measured(&output, mode, frames).ok_or("模拟数据未通过校验，请查看图形测试日志。")?;
-        report["host"] = json!(if self.engine.arm { "arm64" } else { "x86_64" });
+        report["host"] = json!(if self.engine.is_arm() {
+            "arm64"
+        } else {
+            "x86_64"
+        });
         report["renderer"] = serde_json::to_value(settings.renderer)?;
         Ok(report)
     }

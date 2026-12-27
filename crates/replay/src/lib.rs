@@ -94,13 +94,8 @@ unsafe extern "C" fn arc_simulate(
 ) -> u32 {
     // SAFETY: each Windows worker owns exactly count initialized Actor
     // elements for this dispatch and the harness joins before reuse.
-    stage(
-        unsafe { core::slice::from_raw_parts_mut(data, count as usize) },
-        base,
-        frame,
-        pass,
-        terrain,
-    )
+    let actors = unsafe { core::slice::from_raw_parts_mut(data, count as usize) };
+    stage(actors, base, frame, pass, terrain)
 }
 
 #[cfg(test)]

@@ -1,11 +1,14 @@
 [workspace]
 resolver = "3"
-members = ["crates/arclight", "crates/server", "crates/loader", "crates/sync", "crates/ntdll", "crates/xinput", "crates/window", "crates/replay"]
+members = ["crates/arclight", "crates/server", "crates/loader", "crates/sync", "crates/ntdll", "crates/mac", "crates/xinput", "crates/window", "crates/replay"]
 
 [workspace.package]
 edition = "2024"
 license = "LGPL-2.1-or-later"
 version = "0.3.0"
+
+[workspace.dependencies]
+arc-sync = { version = "=0.3.0", path = "crates/sync" }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

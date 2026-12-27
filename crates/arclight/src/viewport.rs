@@ -74,7 +74,7 @@ impl Runtime {
         wait: bool,
     ) -> Result<Viewport> {
         let mut cmd = self.command(id, settings, "wine64")?;
-        cmd.arg(self.resources.join(if self.arm {
+        cmd.arg(self.resources.join(if self.is_arm() {
             "ArcWindowArm.exe"
         } else {
             "ArcWindow.exe"

@@ -15,6 +15,7 @@ unsafe extern "C" {
 // SAFETY: Darwin's allocator is thread safe. POSIX allocations with a higher
 // alignment can also be passed directly to free. Neither path uses Wine TLS.
 unsafe impl GlobalAlloc for Darwin {
+    // SAFETY: GlobalAlloc callers provide a nonzero size and valid alignment.
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         if layout.align() <= 16 {
             // SAFETY: Darwin malloc returns at least 16-byte aligned storage.
@@ -29,6 +30,7 @@ unsafe impl GlobalAlloc for Darwin {
             ptr::null_mut()
         }
     }
+    // SAFETY: p must be live storage allocated with the matching Layout above.
     unsafe fn dealloc(&self, p: *mut u8, _: Layout) {
         // SAFETY: the caller returns storage from this allocator exactly once.
         unsafe { free(p.cast()) };

@@ -22,7 +22,7 @@ export ARCLIGHT_HOME="$stage/app"
 if [ -z "${ARCLIGHT_RUNTIME_SOURCE:-}" ] && [ -f "$data/Runtime/arc-version" ]; then
     export ARCLIGHT_RUNTIME_SOURCE="$data/Runtime"
 fi
-"$app" --init steam
+"$app" --cx --init steam
 prefix="$ARCLIGHT_HOME/Bottles/steam"
 dest="$prefix/$rel"
 mkdir -p "$dest/bin"
@@ -31,7 +31,7 @@ cp "$source_dir/steam.exe" "$dest/steam.exe"
 for name in "${probes[@]}"; do cp "$source_dir/bin/$name" "$dest/bin/$name"; done
 failed=0
 for name in "${probes[@]}"; do
-    if "$app" --run steam "$dest/bin/$name"; then
+    if "$app" --cx --run steam "$dest/bin/$name"; then
         echo "$name · exit 0"
     else
         echo "$name · failed" >&2

@@ -51,8 +51,8 @@ fn load_db(root: &Path) -> Result<(Db, Vec<u8>)> {
     Ok((db, data))
 }
 impl Library {
-    pub fn open(arm: bool) -> Result<Self> {
-        Self::from_runtime(Runtime::new(arm)?)
+    pub fn open(host: runtime::Host) -> Result<Self> {
+        Self::from_runtime(Runtime::new(host)?)
     }
     pub fn from_runtime(engine: Runtime) -> Result<Self> {
         let (db, last_saved) = load_db(&engine.root)?;
@@ -171,7 +171,7 @@ impl Library {
             .get(id)
             .copied()
             .unwrap_or_else(|| Settings {
-                renderer: if id == "steam" && !self.engine.arm {
+                renderer: if id == "steam" && !self.engine.is_arm() {
                     Renderer::Dxvk
                 } else {
                     Renderer::Dxmt
@@ -189,10 +189,11 @@ impl Library {
         Ok(json!({
             "games":self.catalog()?, "db":self.db, "settings":settings,
             "ready":self.engine.ready(), "root":self.engine.root,
-            "arm":self.engine.arm, "os":crate::arm::os_major(),
+            "arm":self.engine.is_arm(), "os":crate::arm::os_major(),
             "onlyArm":cfg!(feature="arm-only"),
-            "localRuntime":if self.engine.arm { self.engine.local_source().join("Contents/MacOS/wine").is_file() } else { self.engine.local_source().join("Wine/bin/wine64").is_file() },
+            "localRuntime":if self.engine.is_arm() { self.engine.local_source().join("Contents/MacOS/wine").is_file() } else { self.engine.local_source().join("Wine/bin/wine64").is_file() },
             "client":self.client.join(EXE).is_file(), "found":self.client_source().is_some(),
+            "steamFont":self.steam_font(),
             "source":self.client_source(),
             "version":env!("CARGO_PKG_VERSION"),
             "probe":self.engine.probe_result()

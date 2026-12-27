@@ -1,5 +1,5 @@
 Arclight is licensed under LGPL-2.1-or-later. This build replaces the WineCX
-Darwin loader and parts of the server (protocol 1814), ntdll's Unix side,
+Darwin loader and parts of the server (protocol 1814), ntdll's Unix side, the Mac driver
 and the Windows XInput libraries. It links the remaining WineCX objects.
 Upstream source and build instructions are pinned in scripts/bootstrap.sh.
 
@@ -24,13 +24,15 @@ for a complete list)
 Arclight replaces the region implementation, string atom table, USER and
 NT handle tables, monitor geometry, DPI mapping, timeout queue, server wait
 selection, MSync waiter registry, slot operations, shared page addressing,
-waitable timers,
-DLL load order, file open timeout handling and XInput controller translation.
+waitable timers, Mac display mode filtering and ordering, DLL load order,
+file open timeout handling and XInput controller translation.
 Process hooks record lifetime events.
 WineCX's shared memory layout, protocol and callback dispatch are preserved.
 The complete changes are in crates, engine, and scripts.
 
 loader/main.c: Copyright (C) 2000 Alexandre Julliard
+dlls/winemac.drv/display.c: Copyright 2003 Alexander James Pasadyn
+                            Copyright 2011-2013 Ken Thomases for CodeWeavers Inc.
 dlls/ntdll/unix/loadorder.c: Copyright 1999 Bertho Stultiens
                              Copyright 2003 Alexandre Julliard
 loader/main.h: Copyright (C) 2004 Mike McCormack for CodeWeavers

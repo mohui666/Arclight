@@ -11,14 +11,17 @@ mod probe;
 mod runtime;
 mod session;
 mod steam;
+mod steam_font;
 mod viewport;
 use library::Library;
+use runtime::Host;
 use std::{
     env, fs,
     path::{Path, PathBuf},
     process::ExitCode,
     time::{SystemTime, UNIX_EPOCH},
 };
+use steam_font::DialogFont;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 fn fail<T>(msg: &str) -> Result<T> {
@@ -50,7 +53,7 @@ fn start() -> Result<()> {
     if cfg!(feature = "arm-only") && !arm {
         return fail("此安装包仅包含独立 ARM64 引擎。");
     }
-    let mut app = Library::open(arm)?;
+    let mut app = Library::open(if arm { Host::Arm64 } else { Host::WineCx })?;
     match mode.to_str().unwrap_or_default() {
         "--replay" => {
             let kind = args.next().unwrap_or_else(|| "offscreen".into());
@@ -63,10 +66,33 @@ fn start() -> Result<()> {
             if args.next().is_some() {
                 return fail("用法为 --replay [cpu|offscreen|present] [帧数]");
             }
+            if app.engine.busy_for_probe("graphics")? {
+                return fail("图形环境正在运行。");
+            }
             println!("{}", serde_json::to_string(&app.replay(kind, count)?)?);
         }
         "--list" => println!("{}", serde_json::to_string_pretty(&app.snapshot()?)?),
         "--status" => println!("{}", serde_json::to_string_pretty(&app.status()?)?),
+        "--steam-font" => {
+            let action = args.next();
+            if args.next().is_some() {
+                return fail("用法为 --steam-font [status|cjk|original]");
+            }
+            match action.as_deref().and_then(|v| v.to_str()) {
+                Some("cjk") => app.set_steam_font(DialogFont::Chinese)?,
+                Some("original") => app.set_steam_font(DialogFont::Original)?,
+                Some("status") | None => {}
+                _ => return fail("用法为 --steam-font [status|cjk|original]"),
+            }
+            println!(
+                "{}",
+                match app.steam_font() {
+                    None => "unavailable",
+                    Some(true) => "cjk",
+                    Some(false) => "original",
+                }
+            );
+        }
         "--engine-info" => println!("{}", serde_json::to_string_pretty(&app.engine.info()?)?),
         "--prepare" => {
             app.engine.provision()?;
@@ -132,7 +158,7 @@ fn start() -> Result<()> {
             }
         }
         "--benchmark" | "--probe" => {
-            if app.engine.active("graphics")? {
+            if app.engine.busy_for_probe("graphics")? {
                 return fail("图形环境正在运行。");
             }
             let mut child = app.probe(if mode == "--benchmark" {
@@ -215,7 +241,7 @@ fn start() -> Result<()> {
             }
         }
         "--help" => println!(
-            "Arclight [--arm64 | --cx] · --prepare | --engine-info | --download-runtime | --init NAME | --list | --status | --import-steam [DIR] | --add-library DIR | --import-games | --steam | --shutdown-steam | --add FILE.exe | --play ID | --run NAME FILE.exe [ARGS] | --benchmark | --replay [cpu|offscreen|present] [FRAMES] | --probe | --pixels NAME | --controllers NAME | --viewport ID | --resize ID WIDTH HEIGHT | --window-size ID (auto | WIDTH HEIGHT)"
+            "Arclight [--arm64 | --cx] · --prepare | --engine-info | --download-runtime | --init NAME | --list | --status | --steam-font [status|cjk|original] | --import-steam [DIR] | --add-library DIR | --import-games | --steam | --shutdown-steam | --add FILE.exe | --play ID | --run NAME FILE.exe [ARGS] | --benchmark | --replay [cpu|offscreen|present] [FRAMES] | --probe | --pixels NAME | --controllers NAME | --viewport ID | --resize ID WIDTH HEIGHT | --window-size ID (auto | WIDTH HEIGHT)"
         ),
         "" => desktop::show(app)?,
         other if other.starts_with("-psn_") => desktop::show(app)?,

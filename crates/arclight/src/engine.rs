@@ -23,6 +23,7 @@ const PARTS: &[(&str, &str)] = &[
     ("wine", LOADER),
     ("wineserver", "Wine/bin/wineserver"),
     ("ntdll.so", "Wine/lib/wine/x86_64-unix/ntdll.so"),
+    ("winemac.so", "Wine/lib/wine/x86_64-unix/winemac.so"),
 ];
 
 fn pe_list() -> impl Iterator<Item = (&'static str, &'static str)> {
@@ -65,6 +66,7 @@ fn validate_links(root: &Path) -> Result<()> {
         }
     }
     regular_file(root, "Wine/lib/wine/x86_64-unix/ntdll.so")?;
+    regular_file(root, "Wine/lib/wine/x86_64-unix/winemac.so")?;
     Ok(())
 }
 impl Runtime {
@@ -150,7 +152,7 @@ impl Runtime {
     }
 
     pub fn info(&self) -> Result<Value> {
-        if self.arm {
+        if self.is_arm() {
             return self.arm_info();
         }
         let mut components = Vec::new();
@@ -254,7 +256,7 @@ mod tests {
             fs::write(file, b"v2-pe")?;
         }
         Ok(Runtime {
-            arm: false,
+            host: crate::Host::WineCx,
             home: root.into(),
             root: root.into(),
             rt: root.join("Runtime"),
@@ -336,6 +338,7 @@ mod tests {
         }
         fs::write(unix.join("wine"), b"old")?;
         fs::write(unix.join("ntdll.so"), b"old-ntdll")?;
+        fs::write(unix.join("winemac.so"), b"old-winemac")?;
         fs::write(bin.join("wineserver"), b"old-server")?;
         fs::write(tree.join("arc-version"), PREVIOUS)?;
         let loader = runtime.resources.join("wine");

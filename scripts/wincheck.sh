@@ -23,6 +23,7 @@ fi
 for arch in x86_64 i686; do
     "$arch-w64-mingw32-gcc" tests/window.c -o "$sandbox/window-$arch.exe" -municode -O2 -Wall -Wextra -Werror -luser32
     "$arch-w64-mingw32-gcc" tests/winprobe.c -o "$sandbox/$arch.exe" -O2 -Wall -Wextra -Werror -lgdi32 -luser32
+    "$arch-w64-mingw32-gcc" tests/glyphs.c -o "$sandbox/glyph-$arch.exe" -O2 -Wall -Wextra -Werror -lgdi32
     "$arch-w64-mingw32-gcc" tests/dpi.c -o "$sandbox/dpi-$arch.exe" -O2 -Wall -Wextra -Werror -luser32
     "$arch-w64-mingw32-gcc" tests/nt_handles.c -o "$sandbox/nt-$arch.exe" -O2 -Wall -Wextra -Werror
     "$arch-w64-mingw32-gcc" tests/sync.c -o "$sandbox/sync-$arch.exe" -O2 -Wall -Wextra -Werror
@@ -31,16 +32,18 @@ for arch in x86_64 i686; do
 done
 (cd .work/cxbuild && make -j2 loader/wine)
 if [ "${1:-}" = --reuse-test ] && [ -f .work/engine-harness/Bottles/validation/.arc-ready ]; then
-    "$app" --prepare
+    "$app" --cx --prepare
     cp -cR .work/engine-harness/Bottles/validation "$ARCLIGHT_HOME/Bottles/validation"
 else
-    "$app" --init validation
+    "$app" --cx --init validation
 fi
 wine="$ARCLIGHT_HOME/Runtime/Wine"
 loader="$wine/lib/wine/x86_64-unix/wine"
 cp -c "$loader" "$sandbox/arc-loader"
 ntdll="$wine/lib/wine/x86_64-unix/ntdll.so"
 cp -c "$ntdll" "$sandbox/arc-ntdll.so"
+mac="$wine/lib/wine/x86_64-unix/winemac.so"
+cp -c "$mac" "$sandbox/arc-winemac.so"
 while read -r digest file; do
     mkdir -p "$sandbox/$(dirname "$file")"
     cp -c "$wine/lib/wine/$file" "$sandbox/$file"
@@ -62,14 +65,19 @@ for variant in upstream arclight; do
     source_server="$sandbox/arc-server"
     source_loader="$sandbox/arc-loader"
     source_ntdll="$sandbox/arc-ntdll.so"
+    source_mac="$sandbox/arc-winemac.so"
     if [ "$variant" = upstream ]; then
         source_server="$root/.work/cxbuild/server/wineserver"
         source_loader="$root/.work/cxbuild/loader/wine"
         source_ntdll="$root/.work/cxbuild/dlls/ntdll/ntdll.so"
+        source_mac="$root/.work/cxbuild/dlls/winemac.drv/winemac.so"
     fi
     cp "$source_ntdll" "$ntdll.test"
     mv "$ntdll.test" "$ntdll"
     cmp "$source_ntdll" "$ntdll"
+    cp "$source_mac" "$mac.test"
+    mv "$mac.test" "$mac"
+    cmp "$source_mac" "$mac"
     while read -r digest file; do
         arch=$(dirname "$file")
         module=$(basename "$file" .dll)
@@ -102,6 +110,9 @@ for variant in upstream arclight; do
         grep -Fq 'DPI = 192' "$sandbox/$variant-$arch.log"
         grep -Fq 'Win32 checks: 0 failures' "$sandbox/$variant-$arch.log"
         grep -E '^Windows|^Win32' "$sandbox/$variant-$arch.log"
+        if [ -r "/System/Library/Fonts/Supplemental/Arial Unicode.ttf" ]; then
+            "$wine/bin/wine64" "$sandbox/glyph-$arch.exe" check | grep '^Arial'
+        fi
         "$wine/bin/wine64" "$sandbox/nt-$arch.exe" | tee -a "$sandbox/$variant-$arch.log"
         "$wine/bin/wine64" "$sandbox/sync-$arch.exe" | tee -a "$sandbox/$variant-$arch.log"
         "$wine/bin/wine64" "$sandbox/timer-$arch.exe" "$timer_mode" | tee -a "$sandbox/$variant-$arch.log"
@@ -148,4 +159,4 @@ test -s "$sandbox/arclight.events" || { echo 'No Rust server events were recorde
 for arch in x86_64 i686; do
     cmp "$sandbox/upstream-$arch.log" "$sandbox/arclight-$arch.log"
 done
-echo 'Win32 x86 + x64 · reference vs Rust loader + ntdll + server passed, including NT handles and signed DPI'
+echo 'Win32 x86 + x64 · reference vs Rust loader + ntdll + Mac driver + server passed, including NT handles and signed DPI'

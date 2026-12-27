@@ -31,7 +31,7 @@ fn parse(report: &str, arch: u32) -> Option<Inputs> {
 impl Library {
     pub fn controllers(&self, id: &str) -> Result<[Inputs; 2]> {
         self.engine.bottle(id)?;
-        if self.engine.active(id)? {
+        if self.engine.busy_for_probe(id)? {
             return fail("请先退出这个环境里的游戏和客户端，再检测手柄。");
         }
         let settings = self.setting(id);

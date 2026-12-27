@@ -36,7 +36,7 @@ ARC="$PWD/dist/arm64/Arclight.app/Contents/MacOS/Arclight"
 
 - 两版服务端使用各自的请求表、头文件和 C 对象。监视器记录分别为 44 和 48 字节。新协议使用整型 DPI，旧协议使用有理数。C 编译期断言和 Rust 测试检查布局。
 - 原生加载器优先寻找同目录的服务端。弧光先创建自己的 C 盘根目录，启动该环境专属的 ARM64 服务端，再检查锁的持有进程与打包的可执行文件是否匹配。状态查询只读取进程记录，不启动 Wine。
-- 第一次启动时，服务端要求 `drive_c` 已存在，才能在注册表初始化时创建 `windows/system32`。在 `wineboot` 完成且服务端退出后核对 RpcSs、SamSs，旧的未完成环境空闲时尝试 `wineboot -u`。没有把另一个环境的注册表复制进来。
+- 第一次启动时，服务端要求 `drive_c` 已存在，才能在注册表初始化时创建 `windows/system32`。在 `wineboot` 完成且服务端退出后核对 RpcSs、SamSs 的程序文件和服务路径。后续初始化也会重新核对，包含已写入完成标记的旧环境。缺失时仅在空闲环境运行 `wineboot -u`。
 - MSync v6 的共享结构由上游实现维护。Rust 用同一个等待项分别串起对象与等待槽，释放时撤销所有引用。唤醒只访问关联的等待槽，重复对象只通知一次。分配失败时撤销已登记的计数，沿用 Wine 回退路径。
 
 ## 复测
@@ -45,9 +45,17 @@ ARC="$PWD/dist/arm64/Arclight.app/Contents/MacOS/Arclight"
 # 各测试使用临时环境，不访问 Steam 账号
 scripts/multiwait.sh
 ARCLIGHT_BIN="$ARC" scripts/arm-check.sh
+ARCLIGHT_BIN="$ARC" scripts/arm-repair.sh
 ARCLIGHT_BIN="$ARC" scripts/arm-replay.sh
+ARCLIGHT_BIN="$ARC" ROUNDS=8 scripts/arm-replay.sh --paired
 ```
 
 `multiwait.sh` 提取原版 C 查找函数，按唤醒顺序计算校验值。测量不含内核唤醒。`arm-check.sh` 检查真实 Windows 32 位、64 位进程和原生窗口助手。`arm-replay.sh` 让同一 Windows x64 程序依次使用签名包原版和弧光服务端，交换出场顺序并保留全部慢帧。`dispatch.c` 逐次核对事件接收者及 4、16、64 个线程的任务计数。
 
 2026-12-28 在 Apple M5、macOS 27.3.1 上实测。ARM64 中文登录页加载成功并正常退出，没有登录账号。曾复现启动错误 `0x3008` 和错误对话框缺字。初始化顺序修正后，复测未再弹出该错误，登录表单中文可读。未单独验证再次触发同一错误时的原生对话框字体。
+
+`arm-repair.sh` 在全新的测试副本里移除 RpcSs 的注册信息，保留初始化标记与一份普通文件。再次初始化时服务恢复，文件保留，第三次检查不会再运行 wineboot。这个测试不启动客户端，也不证明 `0x3008` 只有一个成因。
+
+普通 GDI 文本和逐个获取字形有不同的回退行为。用 `GetGlyphIndicesW` 和 `GetGlyphOutlineW` 离线检查「出现错误重试取消」这八个不同的汉字。32 和 64 位下，14、28 像素两档的 Arial 字符编号都缺字，Arial Unicode MS 均得到八个互不相同的点阵。修复只替换已知版本 `resource/styles/steam.styles` 的一项字体。操作前和写入前都检查版本或内容，恢复后通过原文件摘要验证。不会修改外部 Steam 目录、游戏、系统字体或客户端程序。
+
+[离线回放和性能结果](performance.md) 包含重复测量和相反的结果。

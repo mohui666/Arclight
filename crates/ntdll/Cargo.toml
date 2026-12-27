@@ -8,4 +8,4 @@ workspace = true
 [lib]
 crate-type = ["staticlib", "rlib"]
 [dependencies]
-arc-sync = { path = "../sync" }
+arc-sync.workspace = true

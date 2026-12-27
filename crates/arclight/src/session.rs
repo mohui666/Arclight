@@ -80,6 +80,38 @@ impl Runtime {
     pub fn active(&self, id: &str) -> Result<bool> {
         Ok(!self.processes(id)?.is_empty())
     }
+
+    /// A probe's PE can exit before Wine tears down its service processes.
+    /// Give that teardown a bounded grace period. No service name ever
+    /// grants permission to enter a busy prefix or terminate a process.
+    pub(crate) fn busy_for_probe(&self, id: &str) -> Result<bool> {
+        use std::time::{Duration, Instant};
+        let until = Instant::now() + Duration::from_secs(6);
+        loop {
+            let live = self.processes(id)?;
+            if live.is_empty() {
+                return Ok(false);
+            }
+            if Instant::now() >= until
+                || live.values().any(|(name, _)| {
+                    !matches!(
+                        name.as_str(),
+                        "services.exe"
+                            | "winedevice.exe"
+                            | "plugplay.exe"
+                            | "svchost.exe"
+                            | "rpcss.exe"
+                            | "explorer.exe"
+                            | "conhost.exe"
+                            | "tabtip.exe"
+                    )
+                })
+            {
+                return Ok(true);
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
 }
 impl Library {
     /// Both viewport changes and WM_CLOSE require an unambiguous process.

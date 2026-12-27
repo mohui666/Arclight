@@ -13,6 +13,10 @@ name = "arc-loader"
 version = "0.3.0"
 
 [[package]]
+name = "arc-mac"
+version = "0.3.0"
+
+[[package]]
 name = "arc-ntdll"
 version = "0.3.0"
 dependencies = [

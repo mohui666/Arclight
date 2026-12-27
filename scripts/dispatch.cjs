@@ -6,10 +6,7 @@ const path = require('node:path');
 const [root, n] = process.argv.slice(2);
 const rounds = Number(n);
 assert(Number.isInteger(rounds) && rounds > 0);
-const median = array => {
-  const s = [...array].sort((a,b) => a-b);
-  return (s[Math.floor((s.length-1)/2)] + s[Math.floor(s.length/2)])/2;
-};
+const {median, changes} = require('./statistics.cjs');
 const report = {rounds, queues:16, jobs:4000, warmup:300, pools:{}};
 for (const count of [4, 16, 64]) {
   let expected = 0;
@@ -37,6 +34,8 @@ for (const count of [4, 16, 64]) {
     percent:+((pool.arc.medians[k]/pool.stock.medians[k]-1)*100).toFixed(2),
     wins:pool.arc.runs.filter((x,i)=>x[k]<pool.stock.runs[i][k]).length
   }]));
+  pool.withinRound=Object.fromEntries(Object.keys(pool.arc.medians).map(k=>[k,
+    changes(pool.arc.runs,pool.stock.runs,k)]));
   console.log(count,JSON.stringify(pool.change));
 }
 fs.writeFileSync(path.join(root,'dispatch.json'),JSON.stringify(report,null,2)+'\n');

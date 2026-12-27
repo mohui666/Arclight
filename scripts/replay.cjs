@@ -5,21 +5,25 @@ const path = require('node:path');
 const assert = require('node:assert/strict');
 const [root, repeats, platform='cx', cpuFrames, gpuFrames] = process.argv.slice(2);
 const rounds = Number(repeats);
-const median = xs => {
-  const sorted = [...xs].sort((a,b)=>a-b);
-  return (sorted[Math.floor((xs.length-1)/2)] + sorted[Math.floor(xs.length/2)]) / 2;
-};
-const tidy = x => Math.round(10000*x)/10000;
+const {median, tidy, changes} = require('./statistics.cjs');
+assert(Number.isInteger(rounds) && rounds>0);
 assert(['arm','cx'].includes(platform));
 const engines = platform==='arm' ? ['stock','arc'] : ['devel','stock','arc'];
 const report = {platform, rounds, sha256: fs.readFileSync(path.join(root,'binaries'),'utf8').trim().split('\n'), workloads:{}};
+assert.equal(report.sha256.length, platform === 'arm' ? 5 : 2);
+assert(report.sha256.every(x=>/^[0-9a-f]{64}$/.test(x)));
 const stats = ['fps','p50','p95','p99','p999','low1','over8','over16','cpuMs','seconds'];
 function audit(file) {
   const raw = fs.readFileSync(file,'utf8').split(/\r?\n/);
-  const data = JSON.parse(raw.find(x=>x.startsWith('ArcReplay: ')).slice(11));
-  const [,freq, ...frames] = raw.find(x=>x.startsWith('Intervals ')).split(' ').map(Number);
+  const records = raw.filter(x=>x.startsWith('ArcReplay: '));
+  const intervals = raw.filter(x=>x.startsWith('Intervals '));
+  assert.equal(records.length,1);
+  assert.equal(intervals.length,1);
+  const data = JSON.parse(records[0].slice(11));
+  const [,freq, ...frames] = intervals[0].split(' ').map(Number);
+  assert(stats.every(k=>Number.isFinite(data[k]) && data[k]>=0));
   assert.equal(frames.length, data.frames);
-  assert(freq>0 && frames.every(x => Number.isInteger(x) && x>=0));
+  assert(Number.isSafeInteger(freq) && freq>0 && frames.every(x => Number.isSafeInteger(x) && x>=0));
   const ms = frames.map(v => v*1000/freq).sort((a,b)=>a-b);
   const total=ms.reduce((s,x)=>s+x,0);
   const close=(a,b,tol)=>assert(Math.abs(a-b)<tol, `${file}: ${a} != ${b}`);
@@ -45,6 +49,8 @@ for (const kind of ['cpu','offscreen']) {
       const requested=kind==='cpu'?cpuFrames:gpuFrames;
       if (requested!==undefined) assert.equal(r.frames,Number(requested));
       assert.equal(r.arch,64);
+      for (const name of ['state', 'geometry', 'pixels']) assert(/^[0-9a-f]{8}$/i.test(r[name]));
+      if (kind==='cpu') assert(r.width===0 && r.height===0 && r.geometry==='00000000' && r.pixels==='00000000');
       assert(r.actors===4096 && r.jobs===12 && r.state!=='00000000');
       if (kind==='offscreen') {
         assert.equal(r.width,1792);
@@ -60,15 +66,18 @@ for (const kind of ['cpu','offscreen']) {
       stalls16: values('over16').reduce((a,b)=>a+b,0),
       stalls8: values('over8').reduce((a,b)=>a+b,0), runs };
   }
+  const withinRound = {};
   for (const base of engines.filter(name => name !== 'arc')) {
     const a=summary.arc,b=summary[base];
+    withinRound[base]={throughput:changes(a.runs,b.runs,'fps'),
+      p99:changes(a.runs,b.runs,'p99'), slowFrameTime:changes(b.runs,a.runs,'low1')};
     paired[base]={fpsPercent:tidy((a.median.fps/b.median.fps-1)*100),
       p99Percent:tidy((a.median.p99/b.median.p99-1)*100),
       meanSlowFramePercent:tidy((b.median.low1/a.median.low1-1)*100),
       speedWins:a.runs.filter((x,i)=>x.fps>b.runs[i].fps).length,
       p99Wins:a.runs.filter((x,i)=>x.p99<b.runs[i].p99).length};
   }
-  report.workloads[kind]={job:expected,summary,paired};
+  report.workloads[kind]={job:expected,summary,paired,withinRound};
   console.log(kind,expected);
   console.table(Object.fromEntries(engines.map(e=>[e,summary[e].median])));
   console.table(paired);

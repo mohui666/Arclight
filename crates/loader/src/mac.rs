@@ -36,6 +36,8 @@ static wine_main_preload_info: &[Area; 2] = &[
     Area { base: 0, length: 0 },
 ];
 
+type WineMain = unsafe extern "C" fn(c_int, *mut *mut c_char);
+
 unsafe extern "C" {
     static _mh_execute_header: u8;
     fn getsegmentdata(header: *const u8, name: *const c_char, size: *mut usize) -> *mut u8;
@@ -52,7 +54,10 @@ unsafe extern "C" {
     fn realpath(name: *const c_char, resolved: *mut c_char) -> *mut c_char;
     fn dlopen(name: *const c_char, flags: c_int) -> *mut c_void;
     fn dlerror() -> *const c_char;
-    fn dlsym(handle: *mut c_void, name: *const c_char) -> *mut c_void;
+    // Darwin x86_64 dlsym returns a nullable pointer. This declaration is
+    // specific to Wine's void __wine_main(int, char **) entry point.
+    #[link_name = "dlsym"]
+    fn lookup_main(handle: *mut c_void, name: *const c_char) -> Option<WineMain>;
     fn write(fd: c_int, data: *const u8, len: usize) -> isize;
     fn getenv(key: *const c_char) -> *const c_char;
     fn unsetenv(key: *const c_char) -> c_int;
@@ -161,20 +166,18 @@ unsafe extern "C" fn entry(argc: c_int, argv: *mut *mut c_char) -> c_int {
         diagnostic(b"\n");
         return 1;
     }
-    // SAFETY: module is the live Wine ntdll library.
-    let symbol = unsafe { dlsym(module, c"__wine_main".as_ptr()) };
-    if symbol.is_null() {
+    // SAFETY: the handle stays open and the name has WineMain's function ABI.
+    let Some(start) = (unsafe { lookup_main(module, c"__wine_main".as_ptr()) }) else {
         diagnostic(b"Arclight: missing __wine_main in ntdll.so\n");
         return 1;
-    }
+    };
     // SAFETY: getenv is only tested for presence. Never log any arguments.
     if !unsafe { getenv(c"ARCLIGHT_LOADER_TRACE".as_ptr()) }.is_null() {
         diagnostic(b"Arclight Rust loader: low=0x1000..0x200000000 ntdll=ready\n");
     }
-    type Main = unsafe extern "C" fn(c_int, *mut *mut c_char);
     // SAFETY: __wine_main has this ABI in the pinned WineCX Unix library.
     // Keep argv writable because Wine uses it for process initialization.
-    unsafe { core::mem::transmute::<*mut c_void, Main>(symbol)(argc, argv) };
+    unsafe { start(argc, argv) };
     diagnostic(b"Arclight: unexpected return from __wine_main\n");
     1
 }

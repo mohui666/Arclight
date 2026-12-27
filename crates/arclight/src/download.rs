@@ -104,7 +104,7 @@ impl Runtime {
             .truncate(false)
             .open(self.root.join("download.lock"))?;
         lock.try_lock().map_err(|_| "已有运行库下载任务。")?;
-        if self.arm {
+        if self.is_arm() {
             if crate::arm::os_major() < 27 || !cfg!(target_arch = "aarch64") {
                 return fail("ARM64 与 FEX 运行库需要 Apple Silicon 和 macOS 27 或更高版本。");
             }

@@ -1,10 +1,10 @@
 # 弧光 Arclight
 
-在 Apple Silicon Mac 上管理和运行 Windows 游戏。支持 Windows 版 Steam、本地 EXE、独立环境和 Retina。弧光用 Rust 实现了部分 Wine 服务端、加载器、同步、DLL 选择、手柄输入和窗口控制。其余 Windows API、指令翻译和图形后端仍使用上游组件。
+在 Apple Silicon Mac 上管理和运行 Windows 游戏。支持 Windows 版 Steam、本地 EXE、独立环境和 Retina。弧光用 Rust 实现了部分 Wine 服务端、加载器、同步、DLL 选择、显示模式筛选、手柄输入和窗口控制。其余 Windows API、指令翻译和图形后端仍使用上游组件。
 
 | 引擎 | 运行路径 | 在 macOS 27.3.1 上的验证 |
 | --- | --- | --- |
-| WineCX 11.19 | x86_64 宿主，需要 Rosetta。Rust 加载器、NT 运行库选定模块、服务端和 XInput | Windows Steam 启动三款游戏，看到标题画面或菜单 |
+| WineCX 11.19 | x86_64 宿主，需要 Rosetta。Rust 加载器、NT 运行库选定模块、显示模式筛选、服务端和 XInput | 0.2 版通过 Windows Steam 启动三款游戏，看到标题画面或菜单。0.3 版做离线验证 |
 | ARM64 · FEX | 原生 ARM64 宿主与独立 Rust 服务端。FEX 执行 Windows x86/x64 指令 | 中文 Steam 登录页、Win32 窗口、定时器、同步、D3D11 读回及模拟回放。未登录账号 |
 
 macOS 27 的双引擎包可在「运行环境」切换。每套引擎使用独立的 Windows 目录、游戏副本和登录状态。macOS 28 起默认选择 ARM64 路径，避免依赖通用 Rosetta。**尚未在 macOS 28 实机验证。** 详见 [Apple 的 Rosetta 说明](https://support.apple.com/zh-cn/102527) 和 [原生引擎说明](docs/arm64.md)。
@@ -19,13 +19,18 @@ macOS 27 的双引擎包可在「运行环境」切换。每套引擎使用独�
 
 快捷键包括 `⌘K` 搜索、`⌘O` 添加、`⌘R` 刷新、左右键切换和回车启动。关闭弧光窗口后游戏和客户端可继续运行。
 
-## 处理画面发糊
+## 不登录也能测试
+
+在「运行环境」准备好运行库后，选择「模拟回放」。弧光会调用 Windows 版 Arc Run，先更新 4,096 个角色，再用 Direct3D 11 画出离屏画面，分别报告模拟速度、离屏吞吐与慢帧。想看画面和操作手感，可以直接运行 Arc Run。测试不需要下载游戏。详见[跨引擎性能对照](docs/performance.md)。
+
+## 画面与中文显示
 
 - **Steam 和 Windows 文字**　默认启用 Retina 和 192 DPI（200%）。调整时先退出该环境的程序，在「Steam → 环境设置 → 画面与缩放」保存，再重新启动客户端。125% 到 200% 使用高分辨率模式，100% 使用标准模式。
 - **游戏内部画面**　能识别为 Unity 的游戏，在「游戏设置 → 游戏分辨率」可选本屏全屏像素尺寸或窗口尺寸。默认跟随游戏。比如本机可以选全屏 2940 × 1912。游戏可能自行限制画幅、渲染比例或输出尺寸。其他引擎优先用游戏内的分辨率选项。
 - **封面和标题**　优先读取本机 Steam 缓存的原始横图及透明标题，跳过带模糊效果的背景图。也可以选择 PNG、JPEG 或 WebP 封面。
 - **检测清晰度**　在「游戏设置 → 环境设置」点「检测清晰度」。修改设置后按钮会变为「保存并检测」。同一个环境里分别启动 64 位和 32 位 Windows 程序，读取桌面像素和 DPI，并把离屏绘制的单像素图案与参考值逐点比较。若画面仍模糊，先看结果里的桌面尺寸，再看游戏内部的分辨率和渲染比例。
-- **图形后端**　Steam 默认 DXVK，单独导入的 EXE 默认 DXMT。两者都用 D3D11 检测。WineD3D 留给旧游戏，使用 D3D9 检测。Steam 库共用一个环境，启动参数按游戏保存。MSync、Metal HUD 和详细日志分别可调。
+- **中文方框**　退出 Windows Steam 后，在弧光的 Steam 页选「修复中文方框」。它只调整弧光副本中已识别的旧窗口样式，使用本机的 Arial Unicode MS。「恢复原字体」会还原为原版字节。客户端更新可能重置样式。自定义样式、版本未知、缺少字体或仍有程序运行时不会提供修复按钮。
+- **图形后端**　WineCX 的 Steam 环境默认 DXVK，ARM64 和单独导入的 EXE 默认 DXMT。两者都用 D3D11 检测。WineD3D 留给旧游戏，使用 D3D9 检测。Steam 库共用一个环境，启动参数按游戏保存。MSync、Metal HUD 和详细日志分别可调。
 - **实际窗口很小**　在「运行中 → 实时画面」查看 Windows 客户区和显示器像素。部分 Unity 游戏在开场后自行缩小。选好尺寸后用「仅本次」或「应用并记住」。后者只在弧光启动这款游戏时生效，跳过全屏、最大化和隐藏窗口。游戏内部渲染比例仍由游戏决定。
 - **自检**　「运行环境 → Arc Run」内置一款独立的 D3D11 测试游戏。用 A / D 或方向键穿过光门，空格暂停、R 重来、Esc 退出。自动测试统计开启垂直同步后的 900 次画面提交，结果受显示器刷新率影响。
 
@@ -71,6 +76,7 @@ ARC="$HOME/Applications/Arclight.app/Contents/MacOS/Arclight"
 "$ARC" --pixels steam   # 请先退出该环境内的游戏和客户端
 "$ARC" --benchmark
 "$ARC" --arm64 --engine-info
+"$ARC" --arm64 --steam-font status  # cjk 启用，original 还原，无需启动 Steam
 "$ARC" --arm64 --replay cpu 12000
 "$ARC" --arm64 --replay offscreen 2400
 "$ARC" --cx --replay offscreen 2400
@@ -88,6 +94,8 @@ ARC="$HOME/Applications/Arclight.app/Contents/MacOS/Arclight"
 ## 实现与证据
 
 - [实测范围、性能数据和复测命令](docs/validation.md)
+- [游戏模拟、帧耗时与每轮测量值](docs/performance.md)
+- [WineCX 的 Rust 显示模式筛选](crates/mac/src/lib.rs) 和 [Mac 驱动对照](tests/mac-modes.c)
 - [ARM64 运行库、FEX、服务端 ABI 和离线测试](docs/arm64.md)
 - [Windows 游戏模拟器负载](tests/replay.hpp) 与 [Rust 角色更新](crates/replay/src)
 - [Rust 服务端](crates/server/src) 与 [WineCX 接口和补丁](engine)

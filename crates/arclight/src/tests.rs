@@ -39,7 +39,7 @@ fn fixture(root: &Path, id: u32, sub: &str, state: u32) -> Result<()> {
 }
 fn engine(root: &Path) -> Runtime {
     Runtime {
-        arm: false,
+        host: crate::Host::WineCx,
         home: root.into(),
         root: root.into(),
         rt: root.join("Runtime"),
@@ -202,9 +202,34 @@ fn event_trace_is_not_live_after_server_exit() -> Result<()> {
     let owner = fs::File::open(path)?;
     owner.try_lock()?;
     assert!(rt.active("steam")?);
+    assert!(rt.busy_for_probe("steam")?);
     assert_eq!(rt.processes("steam")?.len(), 2);
     drop(owner);
     assert!(!rt.active("steam")?);
+    Ok(())
+}
+
+#[test]
+fn consecutive_probes_wait_for_service_shutdown() -> Result<()> {
+    let tmp = tempdir()?;
+    let rt = engine(tmp.path());
+    fs::create_dir(tmp.path().join("Logs"))?;
+    let path = tmp.path().join("Logs/graphics.events");
+    fs::write(
+        &path,
+        "123\t9\t+\t0\tservices.exe\n123\t17\t+\t0\tArcRun.exe\n",
+    )?;
+    let owner = fs::File::open(&path)?;
+    owner.try_lock()?;
+    assert!(rt.busy_for_probe("graphics")?);
+    fs::write(&path, "123\t9\t+\t0\tservices.exe\n")?;
+    assert!(rt.active("graphics")?);
+    let close = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(35));
+        drop(owner);
+    });
+    assert!(!rt.busy_for_probe("graphics")?);
+    assert!(close.join().is_ok());
     Ok(())
 }
 
@@ -421,5 +446,29 @@ fn partially_published_backend_is_redeployed_after_failure() -> Result<()> {
     rt.deploy(&prefix, runtime::Renderer::Dxmt, runtime::Activity::Idle)?;
     assert_eq!(fs::read(&blocked)?, b"x32");
     assert_eq!(fs::read(&marker)?, b"Dxmt");
+    Ok(())
+}
+
+#[test]
+fn client_style_preserves_unknown_files_and_rejects_symlinks() -> Result<()> {
+    let tmp = tempdir()?;
+    let rt = engine(tmp.path());
+    fs::create_dir(tmp.path().join("Logs"))?;
+    let app = crate::Library::from_runtime(rt)?;
+    let styles = app.client.join("resource/styles");
+    fs::create_dir_all(&styles)?;
+    let path = styles.join("steam.styles");
+    let outside = tmp.path().join("external.styles");
+    let contents = b"basefont=\"Arial\"\r\ncustom=true";
+    fs::write(&outside, contents)?;
+    symlink(&outside, &path)?;
+    assert!(app.steam_font().is_none());
+    assert!(app.set_steam_font(crate::DialogFont::Original).is_err());
+    assert_eq!(fs::read(&outside)?, contents);
+    fs::remove_file(&path)?;
+    fs::write(&path, contents)?;
+    assert!(app.steam_font().is_none());
+    assert!(app.set_steam_font(crate::DialogFont::Chinese).is_err());
+    assert_eq!(fs::read(path)?, contents);
     Ok(())
 }

@@ -10,5 +10,5 @@ crate-type = ["staticlib", "rlib"]
 [features]
 wine12 = []
 [dependencies]
-arc-sync = { path = "../sync" }
+arc-sync.workspace = true
 libc = "=0.2.191"

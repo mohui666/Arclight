@@ -485,10 +485,10 @@ int main(int argc, char **argv)
             // Whole-frame readback outside the measured loop.
             ctx->CopyResource(staging.Get(),target.Get());
             REQUIRE(ctx->Map(staging.Get(),0,D3D11_MAP_READ,0,&data));
+            if (!replay::capture(data.pData, data.RowPitch, W, H, vertices)) return 6;
             for (int y=0;y<H;y++) {
                 auto row = reinterpret_cast<const uint32_t*>(static_cast<const char*>(data.pData)+data.RowPitch*y);
-                for (int i=0;i<W;i++)
-                    simulation.pixels_hash=replay::fold(simulation.pixels_hash,row[i]);
+                for (int i=0;i<W;i++) simulation.pixels_hash=replay::fold(simulation.pixels_hash,row[i]);
             }
             ctx->Unmap(staging.Get(),0);
         }

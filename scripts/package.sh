@@ -33,8 +33,8 @@ cp .work/winearm/AUTHORS "$res/arm64/AUTHORS"
 cp .work/llvm-arm/LICENSE.TXT "$res/arm64/LLVM-LICENSE.txt"
 native=(arm64/bin/wineserver)
 if [ "${ARCLIGHT_ARM_ONLY:-0}" != 1 ]; then
-    native+=(wine wineserver ntdll.so)
-    cp .work/cxbuild/arc/{wine,wineserver,ntdll.so,ArcWindow.exe} .work/cx/AUTHORS "$res"
+    native+=(wine wineserver ntdll.so winemac.so)
+    cp .work/cxbuild/arc/{wine,wineserver,ntdll.so,winemac.so,ArcWindow.exe} .work/cx/AUTHORS "$res"
     while read -r digest file; do
         mkdir -p "$res/$(dirname "$file")"
         cp ".work/cxbuild/arc/$file" "$res/$file"
@@ -64,7 +64,19 @@ cat > "$app/Contents/Info.plist" <<PLIST
 </dict></plist>
 PLIST
 plutil -lint "$app/Contents/Info.plist"
-for file in "${native[@]}"; do codesign --verify --strict "$res/$file"; done
+test "$(lipo -archs "$app/Contents/MacOS/Arclight")" = arm64
+for file in "${native[@]}"; do
+    expected=x86_64
+    if [ "$file" = arm64/bin/wineserver ]; then expected=arm64; fi
+    test "$(lipo -archs "$res/$file")" = "$expected" || { echo "Wrong architecture: $file" >&2; exit 1; }
+    codesign --verify --strict "$res/$file"
+done
+if [ "${ARCLIGHT_ARM_ONLY:-0}" = 1 ]; then
+    # Check the complete bundle, including any newly added plug-ins. x86/x64
+    # Windows PE probes are expected. Only the Mac side must be ARM-only.
+    find "$app" -type f -exec file -b {} + >"$build/kinds"
+    test "$(grep -c 'Mach-O' "$build/kinds")" = 2 || { echo "Unexpected native ARM bundle contents" >&2; exit 1; }
+fi
 codesign --force --timestamp=none --sign - "$app"
 codesign --verify --deep --strict --verbose=2 "$app"
 swiftc scripts/publish.swift -o "$build/publish"

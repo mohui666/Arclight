@@ -1,8 +1,19 @@
 # 弧光实测记录
 
-2026-12-27，Apple M5，macOS 27.3.1。桌面端运行 arm64 Rust 程序。Windows 客户端运行于 Mac 上的 WineCX 11.19 和弧光服务端。以下没有原生 Windows 测试数据。
+2026 年 12 月 27 至 28 日，Apple M5，macOS 27.3.1。桌面端为原生 ARM64 Rust 程序。Windows 程序在这台 Mac 的 WineCX 或 ARM64 兼容层内运行。未在原生 Windows 或 macOS 28 复测。
 
-## 0.3 开发版
+## 0.3.0 安装版
+
+使用双引擎安装包中的可执行文件完成 `scripts/check.sh --all`。工作区默认配置通过 84 个 Rust 测试，另外以 `wine12` 配置重跑 34 个服务端测试。界面、统计与图像对比共 15 个 JavaScript 测试通过。离线回归不启动 Steam 或库内游戏。旧版的游戏启动记录单独列在下方。
+
+两套引擎的安装版均完成 600 步 CPU 模拟和 360 帧 D3D11 离屏回放。两组的角色状态校验分别为 `89e0e49f` 和 `80b1345b`，几何采样值均为 `c6edb8bc`。性能对照、跨后端的画面差异和逐轮结果见[离线模拟](performance.md)。
+
+| 192 DPI 清晰度探针 | 读取尺寸 | 64 位差异像素 | 32 位差异像素 |
+| --- | --- | ---: | ---: |
+| WineCX · DXVK、DXMT、WineD3D | 2940 × 1912 | 各 0 / 5,621,280 | 各 0 / 5,621,280 |
+| ARM64 · DXMT | 2940 × 1836 | 0 / 5,397,840 | 0 / 5,397,840 |
+
+尺寸由对应引擎报告。测试逐个检查 GPU 读回的纹理像素，不测桌面合成或游戏内部缩放。
 
 | 范围 | 证据 |
 | --- | --- |
@@ -10,6 +21,10 @@
 | NT 定时器 | 原版和 Rust 在 32/64 位及 MSync 开关两种模式下交替验证。原版手动重置的周期回调只收到一次，Rust 收到预计的四次，重新设定后已重置信号。覆盖自动重置后的状态、UTC 时间和 1,024 个对象的取消及释放。详见 [微软定时器文档](https://learn.microsoft.com/en-us/windows/win32/sync/waitable-timer-objects) |
 | DLL 解析 | `scripts/loadorder.sh` 分别编译加载策略，在相同的注册表和版本信息夹具上核对 58,320 个选择结果 |
 | 文件阻塞 | `scripts/guard.sh` 用 FIFO 验证可中断的文件打开、普通信号、同一请求的短期退避、不同客户端隔离和重新尝试 |
+| macOS 显示驱动 | 复用同一份 14 个模式的真实屏幕快照，分别切换 Retina、是否允许未支持模式、是否保存初始模式。8 种组合的筛选集合和排序键与 WineCX 一致 |
+| ARM64 · FEX | 原始和弧光服务端分别运行 32/64 位 Win32 测试，覆盖 4,133 个 NT 句柄、线程交接、APC、取消和 64 个同步对象。原生 ARM64 辅助程序可控制两种位数的窗口 |
+| ARM64 · 初始化修复 | 在临时环境里移除 RpcSs 注册信息并保留完成标记。再次初始化恢复服务，保留普通文件，下一次不重复运行 wineboot。[详细步骤与 Steam 验证范围](arm64.md) |
+| 中文字体 | 32 位和 64 位 GDI 对照，在 14 和 28 像素字号分别检查 8 个汉字的字形索引与轮廓。Arial Unicode MS 为 8/8，Arial 为 0/8。未重新触发原始 Steam 错误弹窗 |
 
 ## 0.2 安装版
 
@@ -33,7 +48,7 @@ Windows Steam 经 DXVK 在本机分别启动了 Probably Stolen、活俠傳和 S
 
 本地 `dist` 中的 `Arclight.png` 是 2360 × 1560 的应用原图，`Windows-Steam.png` 是 2940 × 1912 的实机菜单和 Steam 提示，`Retina.png` 是安装版对 Windows Steam 环境的检测，`ArcRun.png` 是图形测试窗口。它们不会进入应用或源代码压缩包。
 
-## 高清显示与跨进程窗口
+## 早期版本的高清显示与跨进程窗口
 
 在安装版点击「游戏设置 → 环境设置 → 检测清晰度」。Windows Steam 环境使用 DXVK，两个程序均报告 192 DPI、2940 × 1912。在独立环境用解压后的应用测试全部后端，记录如下。每轮比较一张离屏纹理的全部像素，红绿通道逐列和逐行交替，蓝通道为棋盘格，透明度应固定为 255。
 
@@ -56,7 +71,7 @@ DXVK 另测同一环境切换 200% → 100% → 125% → 150% → 175% → 200%�
 
 原版服务端用无符号除法缩放负值。Rust 在有符号整数域中完成整个计算，窗口、鼠标与裁剪区域使用同一套舍入规则。另用 1,638,400 组坐标验证五档 DPI 间的换算，10 万次选屏与 10 万次桌面边界查询同原版一致。多屏布局采用模拟数据，未连接外接显示器实测。
 
-## 迁移范围
+## WineCX 迁移范围
 
 保留 WineCX 的 1814 协议、对象生命周期与共享内存发布规则。构建先编译原版服务端，再替换指定的对象文件，链接 x86_64 Rust 静态库。`engine` 中的 C 适配与补丁负责 Wine 对象、内存边界、回调和 Mach 接口。
 
@@ -68,6 +83,7 @@ DXVK 另测同一环境切换 200% → 100% → 125% → 150% → 175% → 200%�
 | `handles.rs` | USER 句柄代数与空闲链，拒绝已释放句柄 |
 | `timeouts.rs` | 绝对时间与单调时间的两个索引堆、相同到期时刻的执行顺序、取消、等待时长 |
 | `events.rs` | 每个服务端一份进程事件流。持有独占锁时才视为活动会话 |
+| `crates/mac/src/lib.rs` | Mac 驱动中的显示模式分组、筛选、原始模式优先级和排序 |
 
 Windows API、PE 加载、驱动、MSync 和图形后端仍大量使用上游代码。桌面层使用 Tao 和 Wry，资源内嵌，页面与 Rust 通过本机 IPC 通信，无需运行本地 HTTP 服务。
 
@@ -76,7 +92,9 @@ Windows API、PE 加载、驱动、MSync 和图形后端仍大量使用上游代
 ```sh
 scripts/check.sh                 # Rust、界面、C ABI 和阻塞文件回归
 scripts/check.sh --windows-api   # 再运行隔离环境中的 x86 / x64 Win32 对照
-scripts/check.sh --all           # 运行以上检查和三个图形后端的逐像素测试
+scripts/check.sh --all           # 再测三种图形后端、ARM64 兼容性与服务修复
+scripts/check.sh --arm           # 独立 ARM64 构建和验证
+scripts/compare-frame.sh         # 对比两套 DXMT 的完整顶点与单帧像素
 scripts/pixels.sh                # 用编译好的程序在独立环境中检测 DXVK、DXMT、WineD3D
 ARCLIGHT_TEST_DPI='192 96 120 144 168 192' scripts/pixels.sh dxvk
 scripts/steam-drivers.sh         # 需已有 Windows Steam，独立测试客户端自带的四个驱动探针
@@ -89,7 +107,11 @@ scripts/source.sh                 # 生成源码包、SHA256SUMS
 
 `steam-drivers.sh` 可选传入 Windows Steam 根目录。它只在临时环境中放入客户端主程序和四个驱动探针，不启动主程序，不复制账号数据。本机 32 位 `gldriverquery.exe` 需要 SDL2，弧光将其补到独立环境的 `SysWOW64` 中。两种位数的 OpenGL、Vulkan 检测均返回 0。这些返回值只用于检查探针能否正常运行。
 
-可用 `ARCLIGHT_BIN="$HOME/Applications/Arclight.app/Contents/MacOS/Arclight"` 指定安装版作验证。已分别校验安装版和 zip 的本地签名。另从源码包在空目录重建，沿用已校验的 WineCX、Bison、SDL2 下载文件和 Cargo 下载缓存。此次重建的应用包内容与安装版逐文件相同。
+可用 `ARCLIGHT_BIN="$HOME/Applications/Arclight.app/Contents/MacOS/Arclight"` 指定安装版作验证。ARM64 相关检查需要已配置的[独立运行库](arm64.md)，`--all` 需要两套引擎。
+
+## 早期版本的构建与回归
+
+已分别校验 0.1 安装版和 zip 的本地签名。另从源码包在空目录重建，沿用已校验的 WineCX、Bison、SDL2 下载文件和 Cargo 下载缓存。此次重建的应用包内容与安装版逐文件相同。
 
 - 39 个 Rust 测试和 4 个 JavaScript 测试通过。覆盖导入后修改副本、排除登录文件、嵌套链接、写入冲突、进程重用、断开和重连外部游戏库、分辨率参数保留、像素报告校验和图形组件部署中断后的修复。
 - 24,576 个区域对照场景产生的 7,140,720 字节回复完全相同。另用逐像素模型和独立镜像测试覆盖重叠、别名及不等宽跨度。

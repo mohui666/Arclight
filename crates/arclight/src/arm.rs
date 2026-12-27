@@ -60,7 +60,7 @@ fn choose_arm(major: u32, preference: &[u8]) -> bool {
 }
 
 pub fn desktop_preference() -> Result<bool> {
-    let root = Runtime::new(false)?.root;
+    let root = Runtime::new(crate::Host::WineCx)?.root;
     let saved = fs::read(root.join("ui-engine")).unwrap_or_default();
     Ok(cfg!(feature = "arm-only") || choose_arm(os_major(), &saved))
 }
@@ -69,22 +69,50 @@ pub fn desktop_preference() -> Result<bool> {
 // services. Check the persisted tree after the server has flushed it.
 pub fn services_present(prefix: &Path) -> Result<bool> {
     let registry = prefix.join("system.reg");
+    if registry.is_symlink() {
+        return fail("ARM64 注册表指向其他位置，已保留原环境。");
+    }
     if !registry.is_file() {
         return Ok(false);
     }
-    let mut rpc = false;
-    let mut sam = false;
-    for line in BufReader::new(File::open(registry)?).split(b'\n') {
-        let line = line?;
-        if let Some(key) = line.strip_prefix(br"[System\\ControlSet001\\Services\\") {
-            rpc |= key.starts_with(b"RpcSs]");
-            sam |= key.starts_with(b"SamSs]");
-            if rpc && sam {
+    let system = prefix.join("drive_c/windows/system32");
+    for exe in ["rpcss.exe", "lsass.exe"] {
+        if !system
+            .join(exe)
+            .metadata()
+            .is_ok_and(|m| m.is_file() && m.len() > 0)
+        {
+            return Ok(false);
+        }
+    }
+    let mut input = BufReader::with_capacity(64 * 1024, File::open(registry)?);
+    let mut line = Vec::new();
+    let (mut section, mut found) = (0u8, 0u8);
+    loop {
+        line.clear();
+        if input.read_until(b'\n', &mut line)? == 0 {
+            return Ok(false);
+        }
+        if line.starts_with(b"[") {
+            section = match line.strip_prefix(br"[System\\ControlSet001\\Services\\") {
+                Some(key) if key.starts_with(b"RpcSs]") => 1,
+                Some(key) if key.starts_with(b"SamSs]") => 2,
+                _ => 0,
+            };
+        } else if section != 0 && line.starts_with(br#""ImagePath"="#) {
+            let exe: &[u8] = if section == 1 {
+                b"rpcss.exe"
+            } else {
+                b"lsass.exe"
+            };
+            if line.windows(exe.len()).any(|s| s.eq_ignore_ascii_case(exe)) {
+                found |= section;
+            }
+            if found == 3 {
                 return Ok(true);
             }
         }
     }
-    Ok(false)
 }
 fn native_file(path: &Path) -> bool {
     let mut header = [0u8; 8];
@@ -158,7 +186,7 @@ fn signature(bundle: &Path) -> Result<()> {
 }
 impl Runtime {
     pub(crate) fn base(&self) -> &Path {
-        if self.arm {
+        if self.is_arm() {
             self.root.parent().unwrap_or(&self.root)
         } else {
             &self.root
@@ -166,7 +194,7 @@ impl Runtime {
     }
     pub fn steam_sources(&self, custom: &BTreeSet<PathBuf>) -> Vec<PathBuf> {
         let mut roots = steam::sources(&self.home, custom);
-        if self.arm {
+        if self.is_arm() {
             let old = self.base().join("Bottles/steam").join(steam::STEAM);
             if old.join(steam::EXE).is_file() && !roots.contains(&old) {
                 roots.insert(0, old);
@@ -364,10 +392,25 @@ mod tests {
         let file = dir.path().join("system.reg");
         let rpc = r"[System\\ControlSet001\\Services\\RpcSs] 1";
         let sam = r"[System\\ControlSet001\\Services\\SamSs] 1";
+        let system = dir.path().join("drive_c/windows/system32");
+        fs::create_dir_all(&system)?;
+        fs::write(system.join("rpcss.exe"), b"MZ")?;
+        fs::write(system.join("lsass.exe"), b"MZ")?;
+        let rpc_path = r#""ImagePath"=str(2):"C:\\windows\\system32\\rpcss.exe""#;
+        let sam_path = r#""ImagePath"="lsass.exe""#;
         fs::write(&file, rpc)?;
         assert!(!services_present(dir.path())?);
         fs::write(&file, format!("{sam}\n{rpc}\n"))?;
+        assert!(!services_present(dir.path())?);
+        fs::write(
+            &file,
+            format!("{sam}\n{sam_path}\n{rpc}\n[Other]\n{rpc_path}"),
+        )?;
+        assert!(!services_present(dir.path())?);
+        fs::write(&file, format!("{sam}\n{sam_path}\n{rpc}\n{rpc_path}"))?;
         assert!(services_present(dir.path())?);
+        fs::write(system.join("lsass.exe"), [])?;
+        assert!(!services_present(dir.path())?);
         Ok(())
     }
     #[test]

@@ -135,9 +135,9 @@ mod abi {
 
     #[unsafe(no_mangle)]
     unsafe extern "C" fn arc_timer_fire(timer: *mut Timer, owner: Obj, wall: i64, mono: i64) {
-        // SAFETY: only the poll loop dispatches a still-registered timeout.
-        // The timeout record is already detached. Commit state before any
-        // notification, and never access the timer after waking waiters.
+        // The timeout record is detached. Commit state before notifications.
+        // SAFETY: the dispatch thread owns timer until the final signal call,
+        // which may release the last reference. No dereference follows it.
         unsafe {
             let mut state = timer.read();
             state.timeout = ptr::null_mut();

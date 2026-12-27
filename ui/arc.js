@@ -305,6 +305,7 @@ function steamPage() {
  <div class="panel">${row('外部游戏库', '选择包含 steamapps 的 Windows 游戏库，支持外接磁盘。', btn('addSource', '', '添加目录', 'plus'))}
  ${S.db.steam_roots.map((root) => row(root.split('/').pop(), root, btn('forgetSource', root, '移出列表'))).join('')}
  ${row('导入与存档', '导入使用独立副本。账号信息保留在原环境，云存档由 Steam 管理。', btn('openC', 'steam', '打开 C 盘', 'fold'))}
+ ${S.client && !active && typeof S.steamFont === 'boolean' ? row('中文对话框', S.steamFont ? '旧版窗口使用 Arial Unicode MS。客户端更新后可能需要重新设置。' : '中文显示成方框时，可更换弧光副本的旧版窗口字体。', S.steamFont ? btn('fontRestore', 'steam', '恢复原字体') : btn('fontCjk', 'steam', '修复中文方框')) : ''}
  ${S.client && !active ? row('客户端服务', '遇到 Windows Steam 服务错误时，可在此重新安装服务。', btn('repairService', 'steam', '修复服务', 'settings')) : ''}</div>`;
 }
 function graphics(id, s) {
@@ -467,7 +468,7 @@ function updateConfig(id) {
     fields.renderer === 'wine'
       ? '用于 D3D9，D3D11 请选 DXVK 或 DXMT'
       : id === 'steam'
-        ? 'Steam 推荐 DXVK'
+        ? S.arm ? 'ARM64 推荐 DXMT' : 'Steam 推荐 DXVK'
         : 'D3D11 游戏可试用 DXMT';
   const action = $('#modal [data-do="pixels"]');
   const label = configChanged(id, fields) ? '保存并检测' : '检测清晰度';
@@ -775,6 +776,8 @@ async function click(op, id) {
     probe: ['启动 Arc Run…', '使用 A / D 或左摇杆移动，Esc 退出。'],
     benchmark: ['正在准备图形测试…', '自动测试结束后在运行环境查看结果。'],
     repairService: ['正在修复 Windows 服务…', '已安装并检查 Steam 客户端服务。'],
+    fontCjk: ['正在核对客户端样式…', '旧版对话框已改用 Arial Unicode MS。'],
+    fontRestore: ['正在核对客户端样式…', '已恢复原版对话框字体。'],
     install: ['正在准备独立环境，首次启动约需一分钟…', '已启动安装程序。完成后选择「添加快捷方式」。'],
     setup: ['正在准备 Steam 环境…', '安装后刷新即可识别客户端。'],
     client: ['正在配置 Steam 独立副本…', 'Windows Steam 已导入。'],
@@ -928,6 +931,7 @@ function engineInfo(info) {
   const groups = [
     ['加载器', 'macOS · Windows 进程入口', 'wine'],
     ['NT 运行库', 'ntdll.so · 线程同步与等待', 'ntdll.so'],
+    ['显示驱动', 'winemac.so · Retina 分辨率选择', 'winemac.so'],
     ['服务端', 'wineserver · 协议 ' + info.protocol, 'wineserver'],
     ['手柄输入', 'XInput · 32 位及 64 位', '.dll'],
   ];

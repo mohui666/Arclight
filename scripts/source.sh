@@ -16,4 +16,12 @@ cp -R .gitattributes .gitignore Cargo.toml Cargo.lock LICENSE README.md deny.tom
     unzip -tq source.zip
 )
 mv "$stage/source.zip" dist/Arclight-source.zip
-( cd dist && shasum -a 256 Arclight.zip Arclight-source.zip > SHA256SUMS && shasum -a 256 --check SHA256SUMS )
+(
+    cd dist
+    files=(Arclight-source.zip)
+    for bundle in Arclight.zip arm64/Arclight.zip; do
+        if [ -f "$bundle" ]; then files+=("$bundle"); fi
+    done
+    shasum -a 256 "${files[@]}" > SHA256SUMS
+    shasum -a 256 --check SHA256SUMS
+)

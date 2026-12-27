@@ -1,0 +1,407 @@
+{
+  "rounds": 6,
+  "queues": 16,
+  "jobs": 4000,
+  "warmup": 300,
+  "pools": {
+    "4": {
+      "digest": "256d165a",
+      "stock": {
+        "medians": {
+          "mean_us": 38.7315,
+          "median_us": 28.4,
+          "p99_us": 81.95
+        },
+        "runs": [
+          {
+            "mean_us": 42.219,
+            "median_us": 21.6,
+            "p99_us": 97.8
+          },
+          {
+            "mean_us": 48.763,
+            "median_us": 47.4,
+            "p99_us": 83.9
+          },
+          {
+            "mean_us": 27.711,
+            "median_us": 26.1,
+            "p99_us": 57.4
+          },
+          {
+            "mean_us": 35.244,
+            "median_us": 30.7,
+            "p99_us": 80
+          },
+          {
+            "mean_us": 63.398,
+            "median_us": 60.3,
+            "p99_us": 144.1
+          },
+          {
+            "mean_us": 20.681,
+            "median_us": 19.5,
+            "p99_us": 42.9
+          }
+        ]
+      },
+      "arc": {
+        "medians": {
+          "mean_us": 26.8285,
+          "median_us": 25.1,
+          "p99_us": 53.8
+        },
+        "runs": [
+          {
+            "mean_us": 31.431,
+            "median_us": 29.1,
+            "p99_us": 63.9
+          },
+          {
+            "mean_us": 22.226,
+            "median_us": 21.1,
+            "p99_us": 43.7
+          },
+          {
+            "mean_us": 34.614,
+            "median_us": 30.8,
+            "p99_us": 79.8
+          },
+          {
+            "mean_us": 31.551,
+            "median_us": 29.2,
+            "p99_us": 73.5
+          },
+          {
+            "mean_us": 20.605,
+            "median_us": 19.2,
+            "p99_us": 43.2
+          },
+          {
+            "mean_us": 19.992,
+            "median_us": 18.5,
+            "p99_us": 42.6
+          }
+        ]
+      },
+      "change": {
+        "mean_us": {
+          "percent": -30.73,
+          "wins": 5
+        },
+        "median_us": {
+          "percent": -11.62,
+          "wins": 4
+        },
+        "p99_us": {
+          "percent": -34.35,
+          "wins": 5
+        }
+      },
+      "withinRound": {
+        "mean_us": {
+          "medianPercent": -18.0154,
+          "madPoints": 25.5444,
+          "rounds": [
+            -25.5525,
+            -54.4204,
+            24.9107,
+            -10.4784,
+            -67.499,
+            -3.3316
+          ]
+        },
+        "median_us": {
+          "medianPercent": -5.0071,
+          "madPoints": 31.372,
+          "rounds": [
+            34.7222,
+            -55.4852,
+            18.0077,
+            -4.886,
+            -68.1592,
+            -5.1282
+          ]
+        },
+        "p99_us": {
+          "medianPercent": -21.3938,
+          "madPoints": 23.6074,
+          "rounds": [
+            -34.6626,
+            -47.9142,
+            39.0244,
+            -8.125,
+            -70.0208,
+            -0.6993
+          ]
+        }
+      }
+    },
+    "16": {
+      "digest": "3fdb8dde",
+      "stock": {
+        "medians": {
+          "mean_us": 31.6145,
+          "median_us": 28.9,
+          "p99_us": 65.94999999999999
+        },
+        "runs": [
+          {
+            "mean_us": 24.19,
+            "median_us": 22.9,
+            "p99_us": 55.4
+          },
+          {
+            "mean_us": 74.759,
+            "median_us": 48.8,
+            "p99_us": 425.2
+          },
+          {
+            "mean_us": 30.608,
+            "median_us": 28.3,
+            "p99_us": 65.1
+          },
+          {
+            "mean_us": 32.621,
+            "median_us": 29.5,
+            "p99_us": 66.8
+          },
+          {
+            "mean_us": 63.881,
+            "median_us": 57.1,
+            "p99_us": 196.6
+          },
+          {
+            "mean_us": 20.819,
+            "median_us": 19.9,
+            "p99_us": 45
+          }
+        ]
+      },
+      "arc": {
+        "medians": {
+          "mean_us": 25.731,
+          "median_us": 24.75,
+          "p99_us": 48.15
+        },
+        "runs": [
+          {
+            "mean_us": 29.836,
+            "median_us": 28.7,
+            "p99_us": 58.8
+          },
+          {
+            "mean_us": 21.899,
+            "median_us": 21.7,
+            "p99_us": 37.5
+          },
+          {
+            "mean_us": 44.612,
+            "median_us": 42.1,
+            "p99_us": 93.8
+          },
+          {
+            "mean_us": 29.563,
+            "median_us": 27.8,
+            "p99_us": 65.7
+          },
+          {
+            "mean_us": 19.566,
+            "median_us": 19.4,
+            "p99_us": 34.8
+          },
+          {
+            "mean_us": 18.176,
+            "median_us": 18.2,
+            "p99_us": 28.2
+          }
+        ]
+      },
+      "change": {
+        "mean_us": {
+          "percent": -18.61,
+          "wins": 4
+        },
+        "median_us": {
+          "percent": -14.36,
+          "wins": 4
+        },
+        "p99_us": {
+          "percent": -26.99,
+          "wins": 4
+        }
+      },
+      "withinRound": {
+        "mean_us": {
+          "medianPercent": -11.0347,
+          "madPoints": 45.5812,
+          "rounds": [
+            23.3402,
+            -70.7072,
+            45.7527,
+            -9.3743,
+            -69.3712,
+            -12.6951
+          ]
+        },
+        "median_us": {
+          "medianPercent": -7.1527,
+          "madPoints": 40.4301,
+          "rounds": [
+            25.3275,
+            -55.5328,
+            48.7633,
+            -5.7627,
+            -66.0245,
+            -8.5427
+          ]
+        },
+        "p99_us": {
+          "medianPercent": -19.49,
+          "madPoints": 44.2181,
+          "rounds": [
+            6.1372,
+            -91.1806,
+            44.086,
+            -1.6467,
+            -82.2991,
+            -37.3333
+          ]
+        }
+      }
+    },
+    "64": {
+      "digest": "cd5a61fe",
+      "stock": {
+        "medians": {
+          "mean_us": 39.368,
+          "median_us": 36.05,
+          "p99_us": 78.05
+        },
+        "runs": [
+          {
+            "mean_us": 25.172,
+            "median_us": 24,
+            "p99_us": 54.3
+          },
+          {
+            "mean_us": 64.841,
+            "median_us": 54.5,
+            "p99_us": 175.2
+          },
+          {
+            "mean_us": 30.327,
+            "median_us": 27.7,
+            "p99_us": 61.8
+          },
+          {
+            "mean_us": 48.409,
+            "median_us": 44.4,
+            "p99_us": 94.3
+          },
+          {
+            "mean_us": 87.305,
+            "median_us": 67.7,
+            "p99_us": 458.8
+          },
+          {
+            "mean_us": 24.504,
+            "median_us": 23.9,
+            "p99_us": 47.5
+          }
+        ]
+      },
+      "arc": {
+        "medians": {
+          "mean_us": 26.198999999999998,
+          "median_us": 25.25,
+          "p99_us": 49.95
+        },
+        "runs": [
+          {
+            "mean_us": 29.828,
+            "median_us": 28.7,
+            "p99_us": 61.4
+          },
+          {
+            "mean_us": 22.703,
+            "median_us": 22.7,
+            "p99_us": 36.7
+          },
+          {
+            "mean_us": 52.874,
+            "median_us": 49.9,
+            "p99_us": 108.2
+          },
+          {
+            "mean_us": 29.695,
+            "median_us": 27.8,
+            "p99_us": 66.4
+          },
+          {
+            "mean_us": 20.519,
+            "median_us": 20.6,
+            "p99_us": 38.5
+          },
+          {
+            "mean_us": 19.439,
+            "median_us": 19.5,
+            "p99_us": 30.7
+          }
+        ]
+      },
+      "change": {
+        "mean_us": {
+          "percent": -33.45,
+          "wins": 4
+        },
+        "median_us": {
+          "percent": -29.96,
+          "wins": 4
+        },
+        "p99_us": {
+          "percent": -36,
+          "wins": 4
+        }
+      },
+      "withinRound": {
+        "mean_us": {
+          "medianPercent": -29.6641,
+          "madPoints": 41.0779,
+          "rounds": [
+            18.4967,
+            -64.9867,
+            74.3463,
+            -38.6581,
+            -76.4973,
+            -20.6701
+          ]
+        },
+        "median_us": {
+          "medianPercent": -27.8987,
+          "madPoints": 36.0614,
+          "rounds": [
+            19.5833,
+            -58.3486,
+            80.1444,
+            -37.3874,
+            -69.5716,
+            -18.41
+          ]
+        },
+        "p99_us": {
+          "medianPercent": -32.4774,
+          "madPoints": 46.064,
+          "rounds": [
+            13.0755,
+            -79.0525,
+            75.0809,
+            -29.5864,
+            -91.6085,
+            -35.3684
+          ]
+        }
+      }
+    }
+  }
+}

@@ -8,6 +8,7 @@ for arch in x86_64 i686; do
     cc=("$arch-w64-mingw32-gcc" -O2 -Wall -Wextra -Werror)
     "${cc[@]}" tests/window.c -o "$sandbox/window-$arch.exe" -municode -luser32
     "${cc[@]}" tests/winprobe.c -o "$sandbox/$arch.exe" -lgdi32 -luser32
+    "${cc[@]}" tests/glyphs.c -o "$sandbox/glyph-$arch.exe" -lgdi32
     "${cc[@]}" tests/dpi.c -o "$sandbox/dpi-$arch.exe" -luser32
     "${cc[@]}" tests/nt_handles.c -o "$sandbox/nt-$arch.exe"
     "${cc[@]}" tests/sync.c -o "$sandbox/sync-$arch.exe"
@@ -29,6 +30,9 @@ for variant in stock arc; do
             run_pe "$sandbox/nt-$arch.exe"
             if [ "$m" = 1 ]; then
                 run_pe "$sandbox/$arch.exe" | tee "$sandbox/$variant-$arch.log"
+                if [ -r "/System/Library/Fonts/Supplemental/Arial Unicode.ttf" ]; then
+                    run_pe "$sandbox/glyph-$arch.exe" check | grep '^Arial'
+                fi
                 if [ "$variant" = arc ]; then
                     run_pe "$sandbox/dpi-$arch.exe"
                     run_pe "$sandbox/dpi-$arch.exe" inverse

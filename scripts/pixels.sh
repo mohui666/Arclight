@@ -23,7 +23,7 @@ for backend in "$@"; do
         case "$dpi" in 96|120|144|168|192) ;; *) echo "Unknown DPI: $dpi" >&2; exit 2 ;; esac
         printf '{"settings":{"pixels":{"renderer":"%s","dpi":%d}}}\n' "$backend" "$dpi" >"$ARCLIGHT_HOME/library.json"
         report="$stage/$backend-$dpi.json"
-        if ! "$app" --pixels pixels >"$report"; then
+        if ! "$app" --cx --pixels pixels >"$report"; then
             cat "$report" >&2
             if [ -f "$log" ]; then LC_ALL=C tail -12 "$log" >&2; fi
             failed=1

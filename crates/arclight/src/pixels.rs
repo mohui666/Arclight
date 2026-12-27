@@ -73,7 +73,7 @@ impl Library {
     pub fn pixels(&self, id: &str) -> Result<Report> {
         let settings = self.setting(id);
         self.engine.bottle(id)?;
-        if self.engine.active(id)? {
+        if self.engine.busy_for_probe(id)? {
             return fail("请先退出这个环境里的客户端和游戏，再检测清晰度。");
         }
         // Do not run a Steam service installer or touch account configuration.

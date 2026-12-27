@@ -15,6 +15,34 @@ extern "C" uint32_t arc_simulate(Actor *, uint32_t, uint32_t, uint32_t, uint32_t
 
 namespace replay {
 constexpr int Workers = 3, Group = 1024, Passes = 4, Warmup = 120;
+
+// The diagnostic executable runs in a disposable directory. Never write
+// frames in the shipped build. A texture can have padding between rows.
+#ifdef ARC_TEST_CAPTURE
+template<class Vertex>
+bool capture(const void *data, unsigned pitch, unsigned width, unsigned height,
+             const std::vector<Vertex> &vertices) {
+    static_assert(sizeof(Vertex) == 5 * sizeof(float));
+    wchar_t name[32768]{};
+    const DWORD n = GetModuleFileNameW(nullptr, name, 32760);
+    if (!n || n >= 32760 || pitch < width * sizeof(uint32_t)) return false;
+    wcscat(name, L".frame");
+    FILE *out = _wfopen(name, L"wb");
+    if (!out) return false;
+    bool ok = true;
+    auto row = static_cast<const unsigned char *>(data);
+    for (unsigned y = 0; y < height && ok; ++y)
+        ok = fwrite(row + size_t(pitch) * y, sizeof(uint32_t), width, out) == width;
+    if (ok)
+        ok = fwrite(vertices.data(), sizeof(Vertex), vertices.size(), out) == vertices.size();
+    return fclose(out) == 0 && ok;
+}
+#else
+template<class Vertex>
+constexpr bool capture(const void *, unsigned, unsigned, unsigned, const std::vector<Vertex> &) {
+    return true;
+}
+#endif
 static uint32_t fold(uint32_t acc, uint32_t v) {
     return ((acc << 7) | (acc >> 25)) ^ (v * 2654435761U);
 }

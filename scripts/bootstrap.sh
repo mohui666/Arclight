@@ -11,15 +11,22 @@ for tool in clang make rustup cargo shasum perl curl x86_64-w64-mingw32-g++ i686
     command -v "$tool" >/dev/null || { echo "缺少 $tool" >&2; exit 1; }
 done
 targets=(x86_64-pc-windows-gnu aarch64-pc-windows-gnullvm)
-if [ "${ARCLIGHT_ARM_ONLY:-0}" != 1 ]; then targets+=(x86_64-apple-darwin); fi
+mac_targets=(--target aarch64-apple-darwin)
+if [ "${ARCLIGHT_ARM_ONLY:-0}" != 1 ]; then
+    targets+=(x86_64-apple-darwin)
+    mac_targets+=(--target x86_64-apple-darwin)
+fi
 for target in "${targets[@]}"; do
     if ! rustup target list --installed | grep -qx "$target"; then rustup target add "$target"; fi
 done
-if ! cargo fetch --locked --offline --target aarch64-apple-darwin --target x86_64-apple-darwin >/dev/null 2>&1; then
-    cargo fetch --locked --target aarch64-apple-darwin --target x86_64-apple-darwin
+if ! cargo fetch --locked --offline "${mac_targets[@]}" >/dev/null 2>&1; then
+    cargo fetch --locked "${mac_targets[@]}"
 fi
 if ! cargo tree --locked --offline --target x86_64-pc-windows-gnu -p arc-window >/dev/null 2>&1; then
     cargo tree --locked --target x86_64-pc-windows-gnu -p arc-window >/dev/null
+fi
+if ! cargo tree --locked --offline --target aarch64-pc-windows-gnullvm -p arc-window >/dev/null 2>&1; then
+    cargo tree --locked --target aarch64-pc-windows-gnullvm -p arc-window >/dev/null
 fi
 cd .work
 fetch() {
@@ -94,6 +101,7 @@ cd "$root"
 scripts/server.sh
 scripts/loader.sh
 scripts/ntdll.sh
+scripts/mac.sh
 scripts/xinput.sh
 scripts/probe.sh
 cargo build -j"$jobs" --release --offline --locked -p arclight

@@ -32,13 +32,16 @@ export WINEDLLOVERRIDES='winemenubuilder.exe=d;mscoree=d;mshtml=d'
 for variant in stock arc; do
     cp -cR "$base/Bottles/validation" "$sandbox/$variant"
 done
-start_server() {
+select_server() {
     local variant=$1
     export WINEPREFIX="$sandbox/$variant"
     export ARCLIGHT_EVENTS="$sandbox/$variant-$WINEMSYNC.events"
     export WINESERVER="$rust"
     if [ "$variant" = stock ]; then export WINESERVER="$reference"; fi
-    /usr/bin/arch -arm64 "$WINESERVER" -p2
+}
+start_server() {
+    select_server "$1"
+    /usr/bin/arch -arm64 "$WINESERVER" "-p${2:-2}"
 }
 run_pe() {
     /usr/bin/arch -arm64 "$bin" "$@" 2>>"$sandbox/wine.log" || {
