@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/arclight", "crates/server", "crates/loader", "crates/sync", "crates/ntdll", "crates/xinput", "crates/window"]
+members = ["crates/arclight", "crates/server", "crates/loader", "crates/sync", "crates/ntdll", "crates/xinput", "crates/window", "crates/replay"]
 
 [workspace.package]
 edition = "2024"

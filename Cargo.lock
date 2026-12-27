@@ -20,6 +20,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "arc-replay"
+version = "0.3.0"
+
+[[package]]
 name = "arc-server"
 version = "0.3.0"
 dependencies = [

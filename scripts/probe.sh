@@ -8,7 +8,11 @@ cargo rustc --offline --locked --release -p arc-window --target x86_64-pc-window
     -C link-arg=-Wl,--no-insert-timestamp -C strip=symbols
 cp target/x86_64-pc-windows-gnu/release/arc-window.exe .work/cxbuild/arc/ArcWindow.exe
 common=(-std=c++17 -O2 -Wall -Wextra -Werror -static -mwindows -s -Wl,--no-insert-timestamp -ld3d11 -ldxgi -ld3dcompiler -luuid)
-x86_64-w64-mingw32-g++ tests/arc_run.cpp -o .work/cxbuild/arc/ArcRun.exe "${common[@]}" -lxinput1_4
+rustc --crate-type=lib -Cpanic=abort -Copt-level=3 --edition 2024 \
+    --target x86_64-pc-windows-gnu --crate-name arc_replay --emit=obj \
+    --remap-path-prefix="$PWD=/arclight" -o .work/cxbuild/arc/replay.o crates/replay/src/lib.rs
+x86_64-w64-mingw32-g++ tests/arc_run.cpp .work/cxbuild/arc/replay.o \
+    -o .work/cxbuild/arc/ArcRun.exe "${common[@]}" -lxinput1_4
 for bits in 64 32; do
     arch=x86_64
     if [ "$bits" = 32 ]; then arch=i686; fi

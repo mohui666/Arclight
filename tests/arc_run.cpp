@@ -14,6 +14,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <vector>
+#include "replay.hpp"
 using Microsoft::WRL::ComPtr;
 using std::max;
 using std::min;
@@ -313,6 +314,15 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l)
 int main(int argc, char **argv)
 {
     int limit = argc > 1 ? std::atoi(argv[1]) : 0;
+    bool raw = argc > 3 && !std::strcmp(argv[3], "--samples");
+    bool cpu = argc > 2 && !std::strcmp(argv[2], "--cpu");
+    bool offscreen = argc > 2 && !std::strcmp(argv[2], "--offscreen");
+    bool present = argc > 2 && !std::strcmp(argv[2], "--present");
+    bool replaying = present || offscreen;
+    if ((replaying || cpu) && (limit < 60 || limit > 120000)) return 5;
+    if (cpu) return replay::cpu(limit, raw);
+    replay::Scene simulation;
+    replay::Meter meter(present ? "present" : "offscreen", replaying ? limit : 0);
     SetProcessDPIAware();
     HINSTANCE inst = GetModuleHandleW(nullptr);
     WNDCLASSW wc = {};
@@ -325,11 +335,11 @@ int main(int argc, char **argv)
     DWORD style = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
     RECT rc = {0, 0, W, H};
     AdjustWindowRect(&rc, style, FALSE);
-    HWND win = CreateWindowW(wc.lpszClassName, L"Arc Run   /   D3D11", style,
+    HWND win = offscreen ? nullptr : CreateWindowW(wc.lpszClassName, L"Arc Run   /   D3D11", style,
                              (GetSystemMetrics(SM_CXSCREEN) - W) / 2,
                              max(32, (GetSystemMetrics(SM_CYSCREEN) - H) / 2), rc.right - rc.left,
                              rc.bottom - rc.top, nullptr, nullptr, inst, nullptr);
-    if (!win)
+    if (!offscreen && !win)
         return 1;
     DXGI_SWAP_CHAIN_DESC d = {};
     d.BufferCount = 2;
@@ -344,10 +354,30 @@ int main(int argc, char **argv)
     ComPtr<ID3D11DeviceContext> ctx;
     ComPtr<IDXGISwapChain> swap;
     D3D_FEATURE_LEVEL level;
-    REQUIRE(D3D11CreateDeviceAndSwapChain(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, nullptr, 0,
-                                          D3D11_SDK_VERSION, &d, &swap, &dev, &level, &ctx));
-    ComPtr<ID3D11Texture2D> target;
-    REQUIRE(swap->GetBuffer(0, IID_PPV_ARGS(&target)));
+    ComPtr<ID3D11Texture2D> target, staging, fence;
+    if (offscreen) {
+        REQUIRE(D3D11CreateDevice(nullptr,D3D_DRIVER_TYPE_HARDWARE,nullptr,0,nullptr,0,
+                                  D3D11_SDK_VERSION,&dev,&level,&ctx));
+        D3D11_TEXTURE2D_DESC desc{};
+        desc.ArraySize=desc.MipLevels=desc.SampleDesc.Count=1;
+        desc.Width=W; desc.Height=H; desc.Format=d.BufferDesc.Format;
+        desc.BindFlags=D3D11_BIND_RENDER_TARGET;
+        REQUIRE(dev->CreateTexture2D(&desc,nullptr,&target));
+    } else {
+        REQUIRE(D3D11CreateDeviceAndSwapChain(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, nullptr, 0,
+                                              D3D11_SDK_VERSION, &d, &swap, &dev, &level, &ctx));
+        REQUIRE(swap->GetBuffer(0, IID_PPV_ARGS(&target)));
+    }
+    if (replaying) {
+        D3D11_TEXTURE2D_DESC desc{};
+        target->GetDesc(&desc);
+        desc.BindFlags=desc.MiscFlags=0;
+        desc.Usage=D3D11_USAGE_STAGING;
+        desc.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
+        REQUIRE(dev->CreateTexture2D(&desc,nullptr,&staging));
+        desc.Width=desc.Height=1;
+        REQUIRE(dev->CreateTexture2D(&desc,nullptr,&fence));
+    }
     ComPtr<ID3D11RenderTargetView> view;
     REQUIRE(dev->CreateRenderTargetView(target.Get(), nullptr, &view));
     const char *hlsl = "struct O{float4 position:SV_POSITION;float3 color:COLOR;};O vs(float2 "
@@ -388,8 +418,11 @@ int main(int argc, char **argv)
     ctx->IASetVertexBuffers(0, 1, vb.GetAddressOf(), &stride, &offset);
     ctx->VSSetShader(vs.Get(), nullptr, 0);
     ctx->PSSetShader(ps.Get(), nullptr, 0);
-    ShowWindow(win, SW_SHOW);
-    UpdateWindow(win);
+    if (win) {
+        ShowWindow(win, SW_SHOW);
+        UpdateWindow(win);
+    }
+    if (replaying) simulation.start();
     LARGE_INTEGER freq, last, now;
     QueryPerformanceFrequency(&freq);
     QueryPerformanceCounter(&last);
@@ -414,8 +447,25 @@ int main(int argc, char **argv)
             charge = 3;
             hits = 0;
         }
-        tick(min(.05f, dt), limit > 0);
+        if (replaying) {
+            pauseGame=false;
+            simulation.step(frames);
+        }
+        tick(replaying ? 1.f/60 : min(.05f, dt), limit > 0);
         scene();
+        if (replaying) {
+            for (size_t i=0;i<simulation.actors.size();i+=16) {
+                const Actor &particle=simulation.actors[i];
+                rect(float(particle.projected & 65535),float(particle.projected >> 16),
+                     2,2,particle.tint,.5f);
+            }
+            simulation.vertices_hash=replay::fold(simulation.vertices_hash,uint32_t(vertices.size()));
+            for (size_t i=0; i<vertices.size(); i+=127) {
+                uint32_t word;
+                std::memcpy(&word,&vertices[i].x,sizeof(word));
+                simulation.vertices_hash=replay::fold(simulation.vertices_hash,word);
+            }
+        }
         if (vertices.size() * sizeof(V) > bdesc.ByteWidth)
             return 3;
         D3D11_MAPPED_SUBRESOURCE data = {};
@@ -423,7 +473,31 @@ int main(int argc, char **argv)
         memcpy(data.pData, vertices.data(), vertices.size() * sizeof(V));
         ctx->Unmap(vb.Get(), 0);
         ctx->Draw((UINT)vertices.size(), 0);
-        REQUIRE(swap->Present(1, 0));
+        if (offscreen) {
+            // One-pixel readback forces GPU completion on each simulated frame.
+            D3D11_BOX box={W/2,H/2,0,W/2+1,H/2+1,1};
+            ctx->CopySubresourceRegion(fence.Get(),0,0,0,0,target.Get(),0,&box);
+            REQUIRE(ctx->Map(fence.Get(),0,D3D11_MAP_READ,0,&data));
+            simulation.pixels_hash=replay::fold(simulation.pixels_hash,*static_cast<uint32_t*>(data.pData));
+            ctx->Unmap(fence.Get(),0);
+        }
+        if (replaying && frames==replay::Warmup-1) {
+            // Whole-frame readback outside the measured loop.
+            ctx->CopyResource(staging.Get(),target.Get());
+            REQUIRE(ctx->Map(staging.Get(),0,D3D11_MAP_READ,0,&data));
+            for (int y=0;y<H;y++) {
+                auto row = reinterpret_cast<const uint32_t*>(static_cast<const char*>(data.pData)+data.RowPitch*y);
+                for (int i=0;i<W;i++)
+                    simulation.pixels_hash=replay::fold(simulation.pixels_hash,row[i]);
+            }
+            ctx->Unmap(staging.Get(),0);
+        }
+        if (!offscreen) REQUIRE(swap->Present(present ? 0 : 1, 0));
+        if (replaying) {
+            meter.mark(frames++);
+            if (frames>=limit+replay::Warmup) break;
+            continue;
+        }
         ++frames;
         ++partial;
         elapsed += dt;
@@ -442,6 +516,14 @@ int main(int argc, char **argv)
             break;
         if ((pauseGame || !charge) && !limit)
             Sleep(25);
+    }
+    if (replaying) {
+        simulation.finish();
+        if (frames!=limit+replay::Warmup) return 4;
+        meter.report(simulation,W,H,raw);
+        ctx->ClearState();
+        if (win) DestroyWindow(win);
+        return 0;
     }
     QueryPerformanceCounter(&now);
     std::printf("ArcRun: feature=%04x presented=%d seconds=%.3f gates=%d lives=%d limit=%d backend=%s\n",
