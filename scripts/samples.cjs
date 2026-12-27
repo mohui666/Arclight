@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const zlib = require('node:zlib');
+const {median, tidy} = require('./statistics.cjs');
 
 const engines = {
   cx: ['devel', 'stock', 'arc'],
@@ -59,11 +60,63 @@ function collect(root) {
   }
   return {platform, rounds, sha256, samples};
 }
-module.exports = {engines, check, collect};
+
+function load(file) {
+  const data = JSON.parse(zlib.gunzipSync(fs.readFileSync(file), {maxOutputLength: 24 * 1024 * 1024}));
+  assert(typeof data.platform === 'string' && Object.hasOwn(engines, data.platform));
+  assert(Number.isInteger(data.rounds) && data.rounds >= 1 && data.rounds <= 99);
+  return data;
+}
+
+// Compare equally sized parts of the same run, always in execution order.
+// With equal sample counts the throughput ratio is first time / last time.
+function windows({ticks, frequency}) {
+  const size = Math.floor(ticks.length / 5);
+  assert(size > 0);
+  let first = 0, last = 0, total = 0, worst = 0, over60 = 0, over120 = 0;
+  for (let i = 0; i < ticks.length; i++) {
+    const t = ticks[i];
+    if (i < size) first += t;
+    if (i >= ticks.length - size) last += t;
+    total += t;
+    if (t > worst) worst = t;
+    if (t * 60 > frequency) over60++;
+    if (t * 120 > frequency) over120++;
+  }
+  assert(first > 0 && last > 0 && Number.isSafeInteger(total));
+  return {rate: ticks.length * frequency / total, seconds: total / frequency,
+    drift: (first / last - 1) * 100, worstMs: 1000 * worst / frequency, over60, over120};
+}
+
+function inspect({platform, rounds, samples}) {
+  const rows = [];
+  for (const mode of ['cpu', 'offscreen']) {
+    for (const engine of engines[platform]) {
+      const runs = [];
+      for (let n = 1; n <= rounds; n++) {
+        const sample = samples[`${n}-${engine}-${mode}`];
+        check(sample, mode);
+        runs.push(windows(sample));
+      }
+      const values = key => runs.map(r => r[key]);
+      const sum = key => values(key).reduce((a, b) => a + b, 0);
+      rows.push({engine, mode, rounds, rate: tidy(median(values('rate'))),
+        seconds: tidy(sum('seconds')), changePct: tidy(median(values('drift'))),
+        worstMs: tidy(Math.max(...values('worstMs'))), over60: sum('over60'), over120: sum('over120')});
+    }
+  }
+  return rows;
+}
+
+module.exports = {engines, check, collect, load, windows, inspect};
 
 if (require.main === module) {
   const [root, dest] = process.argv.slice(2);
-  assert(root && dest, 'node scripts/samples.cjs RESULTS_DIR NEW_FILE.json.gz');
-  const json = JSON.stringify(collect(root)) + '\n';
-  fs.writeFileSync(dest, zlib.gzipSync(json, {level: 9}), {flag: 'wx'});
+  assert(root && dest, 'node scripts/samples.cjs RESULTS_DIR NEW_FILE.json.gz | --inspect FILE.json.gz');
+  if (root === '--inspect') {
+    console.table(inspect(load(dest)));
+  } else {
+    const json = JSON.stringify(collect(root)) + '\n';
+    fs.writeFileSync(dest, zlib.gzipSync(json, {level: 9}), {flag: 'wx'});
+  }
 }

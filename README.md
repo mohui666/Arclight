@@ -25,7 +25,7 @@ macOS 27 的双引擎包可在「运行环境」切换。每套引擎使用独�
 
 在 M5、macOS 27.3.1 上做了六轮对照。弧光 0.3.1 的 WineCX 路径相对 Wine Devel 11.23，CPU 模拟吞吐为 3.11 倍，D3D11 离屏吞吐高 23.7%。相对原版 WineCX 11.19，CPU 吞吐高 30.1%，CPU P99 耗时长 12.1%，离屏吞吐低 0.45%。这些百分比只适用于上述模拟程序。[全部测量值](docs/perf/cx-031.json)
 
-下载源码后运行 `node --test tests/samples.test.cjs`，可在没有 Wine、游戏或 Steam 的电脑上从计时间隔复核三组结果。[数据格式和复测方法](docs/performance.md#不运行游戏也能复核)
+把每轮工作量加到十倍后，弧光在[加长对照](docs/performance.md#十倍负载的六轮对照)中的 CPU 模拟吞吐为 Wine Devel 的 3.38 倍，离屏吞吐高 25.3%。相对 WineCX，CPU 吞吐高 55.9%，离屏吞吐低 0.40%。下载源码后运行 `node --test tests/samples.test.cjs`，可在没有 Wine、游戏或 Steam 的电脑上从计时间隔复核五组结果。[数据格式和复测方法](docs/performance.md#不运行游戏也能复核)
 
 ## 画面与中文显示
 
