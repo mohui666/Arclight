@@ -3,6 +3,19 @@ Darwin loader and parts of the server (protocol 1814), ntdll's Unix side,
 and the Windows XInput libraries. It links the remaining WineCX objects.
 Upstream source and build instructions are pinned in scripts/bootstrap.sh.
 
+ARM64 build: Wine 12.0-rc1, protocol 995, LGPL-2.1-or-later.
+https://github.com/metalsharp/MetalSharp-Wine/tree/dd674e68b19fa02d8c8fdc4d0da47112602b225c
+Copyright (c) 1993-2026 the Wine project authors (see arm64/AUTHORS).
+server/msync.c: Copyright (C) 2026 Radim Vesely (WineForge, MetalSharp).
+Arclight links its own native server from that Wine source, replacing or
+changing atom, user, region, handle, window, timer, fd, thread, process, mach,
+unicode and MSync multi-wait indexing. The bridge preserves the v6 wire and
+shared-memory protocols. The matching l_intl.nls table accompanies the server.
+The original MetalSharp-Wine application, its FEX provider and graphics stack
+are supplied separately. They are not distributed in the Arclight bundle.
+The native Windows helper uses LLVM-MinGW's static unwind runtime. See
+arm64/LLVM-LICENSE.txt for Apache 2.0 with LLVM exceptions.
+
 WineCX, 9f3f6447844add700bc0dde650e4f398fd5f69ab
 https://github.com/dappermint/winecx/tree/9f3f6447844add700bc0dde650e4f398fd5f69ab
 Copyright (c) 1993-2026 the Wine project authors (see the file AUTHORS

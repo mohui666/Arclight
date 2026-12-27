@@ -24,8 +24,9 @@ struct Monitor {
     raw: Rect,
     virt: Rect,
     flags: u32,
-    dpi: Ratio,
-    raw_dpi: Ratio,
+    // WineCX stores two ratios here. Wine 12 stores a DPI and one ratio.
+    // Only the rectangles and flags participate in monitor selection.
+    _dpi_fields: [u32; if cfg!(feature = "wine12") { 3 } else { 2 }],
 }
 
 #[repr(C)]
@@ -67,13 +68,19 @@ pub(crate) struct Scale {
 }
 
 impl Scale {
+    pub(crate) fn dpi(from: u32, to: u32) -> Option<Self> {
+        (from != 0 && to != 0).then_some(Self {
+            num: i64::from(to),
+            den: i64::from(from),
+        })
+    }
     pub(crate) fn new(from: Ratio, to: Ratio) -> Option<Self> {
         let num = i64::from(to.num) * i64::from(from.den);
         let den = i64::from(from.num) * i64::from(to.den);
         (num != 0 && den != 0).then_some(Self { num, den })
     }
     fn coord(self, value: i32) -> i32 {
-        // i32 × u16 × u16 plus half a u16 × u16 denominator fits i64.
+        // i32 × u32 plus the signed half-denominator fits i64, including MIN.
         // Keep the entire calculation signed, including half-way rounding.
         let adjusted = i64::from(value) * self.num + i64::from(value.signum()) * (self.den / 2);
         (adjusted / self.den).clamp(i32::MIN.into(), i32::MAX.into()) as i32
@@ -108,6 +115,31 @@ extern "C" fn arc_scale_rect(r: Rect, from: Ratio, to: Ratio) -> Rect {
     } else {
         report(INVALID_PARAMETER);
         r
+    }
+}
+
+// Protocol 995 uses full-width unsigned DPI values. Truncating these to
+// WineCX's 16-bit numerator would corrupt coordinates for large scale factors.
+#[unsafe(no_mangle)]
+extern "C" fn arc_dpi_rect(r: Rect, from: u32, to: u32) -> Rect {
+    if let Some(s) = Scale::dpi(from, to) {
+        s.rect(r)
+    } else {
+        report(INVALID_PARAMETER);
+        r
+    }
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn arc_dpi_point(p: Point, from: u32, to: u32) -> Point {
+    if let Some(s) = Scale::dpi(from, to) {
+        Point {
+            x: s.coord(p.x),
+            y: s.coord(p.y),
+        }
+    } else {
+        report(INVALID_PARAMETER);
+        p
     }
 }
 

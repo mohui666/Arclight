@@ -150,6 +150,9 @@ impl Runtime {
     }
 
     pub fn info(&self) -> Result<Value> {
+        if self.arm {
+            return self.arm_info();
+        }
         let mut components = Vec::new();
         let mut current = self.ready()
             && validate_links(&self.rt).is_ok()
@@ -251,6 +254,7 @@ mod tests {
             fs::write(file, b"v2-pe")?;
         }
         Ok(Runtime {
+            arm: false,
             home: root.into(),
             root: root.into(),
             rt: root.join("Runtime"),

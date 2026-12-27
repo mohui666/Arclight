@@ -51,12 +51,12 @@ fn load_db(root: &Path) -> Result<(Db, Vec<u8>)> {
     Ok((db, data))
 }
 impl Library {
-    pub fn open() -> Result<Self> {
-        Self::from_runtime(Runtime::new()?)
+    pub fn open(arm: bool) -> Result<Self> {
+        Self::from_runtime(Runtime::new(arm)?)
     }
     pub fn from_runtime(engine: Runtime) -> Result<Self> {
         let (db, last_saved) = load_db(&engine.root)?;
-        let sources = steam::sources(&engine.home, &db.steam_roots);
+        let sources = engine.steam_sources(&db.steam_roots);
         let client = engine.bottle("steam")?.join(STEAM);
         Ok(Self {
             engine,
@@ -69,7 +69,7 @@ impl Library {
     }
     pub fn reload(&mut self) -> Result<()> {
         (self.db, self.last_saved) = load_db(&self.engine.root)?;
-        self.sources = steam::sources(&self.engine.home, &self.db.steam_roots);
+        self.sources = self.engine.steam_sources(&self.db.steam_roots);
         Ok(())
     }
     pub fn add_source(&mut self, root: &Path) -> Result<()> {
@@ -171,7 +171,7 @@ impl Library {
             .get(id)
             .copied()
             .unwrap_or_else(|| Settings {
-                renderer: if id == "steam" {
+                renderer: if id == "steam" && !self.engine.arm {
                     Renderer::Dxvk
                 } else {
                     Renderer::Dxmt
@@ -189,7 +189,9 @@ impl Library {
         Ok(json!({
             "games":self.catalog()?, "db":self.db, "settings":settings,
             "ready":self.engine.ready(), "root":self.engine.root,
-                "localRuntime":self.engine.local_source().join("Wine/bin/wine64").is_file(),
+            "arm":self.engine.arm, "os":crate::arm::os_major(),
+            "onlyArm":cfg!(feature="arm-only"),
+            "localRuntime":if self.engine.arm { self.engine.local_source().join("Contents/MacOS/wine").is_file() } else { self.engine.local_source().join("Wine/bin/wine64").is_file() },
             "client":self.client.join(EXE).is_file(), "found":self.client_source().is_some(),
             "source":self.client_source(),
             "version":env!("CARGO_PKG_VERSION"),

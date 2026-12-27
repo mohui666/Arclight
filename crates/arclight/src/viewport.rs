@@ -74,8 +74,12 @@ impl Runtime {
         wait: bool,
     ) -> Result<Viewport> {
         let mut cmd = self.command(id, settings, "wine64")?;
-        cmd.arg(self.resources.join("ArcWindow.exe"))
-            .arg(pid.to_string());
+        cmd.arg(self.resources.join(if self.arm {
+            "ArcWindowArm.exe"
+        } else {
+            "ArcWindow.exe"
+        }))
+        .arg(pid.to_string());
         if let Some([w, h]) = size {
             validate([w, h])?;
             cmd.arg(w.to_string()).arg(h.to_string());

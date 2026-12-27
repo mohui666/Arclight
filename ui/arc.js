@@ -12,6 +12,7 @@ const square = (op, id, icon, title, cls = '') => btn(op, id, '', icon, 'square 
 const fmt = (n) => (n > 0 ? (n / 1073741824).toFixed(1) + ' GB' : '');
 const names = { library: '游戏库', heart: '我的收藏', steam: 'Windows Steam', box: '运行环境' };
 const renderers = { dxvk: 'DXVK', dxmt: 'DXMT', wine: 'WineD3D' };
+const engineName = () => S.arm ? 'ARM64 · FEX' : 'WineCX 11.19 · Rust';
 let S,
   live = {},
   tab = 'library',
@@ -88,6 +89,14 @@ async function act(op, id, value, label, done) {
       return;
     }
     if (['cover', 'resetCover', 'addSource', 'forgetSource'].includes(op)) cache.clear();
+    if (op === 'switchEngine') {
+      cache.clear();
+      live = {};
+      current = '';
+      tab = 'box';
+      $('#query').value = '';
+      $('#page').scrollTop = 0;
+    }
     if (op === 'add' || op === 'locate') {
       current = result;
       tab = 'library';
@@ -103,6 +112,7 @@ async function act(op, id, value, label, done) {
 }
 async function refresh() {
   S = await rpc('snapshot');
+  renderers.dxmt = S.arm ? 'DXMT · Mullion' : 'DXMT';
   live = await rpc('status');
   render();
   syncConfigLock();
@@ -198,7 +208,7 @@ function sidebar() {
           .join('')
       : '');
   $('#side').innerHTML =
-    `<button class="state" data-do="nav" data-id="box"><i class="dot ${S.ready ? 'live' : ''}"></i><span>${Object.keys(live).length ? Object.keys(live).length + ' 个环境运行中' : S.ready ? '引擎就绪' : '首次启动时配置'}<small>WineCX 11.19 · Rust</small></span></button>` +
+    `<button class="state" data-do="nav" data-id="box"><i class="dot ${S.ready ? 'live' : ''}"></i><span>${Object.keys(live).length ? Object.keys(live).length + ' 个环境运行中' : S.ready ? '引擎就绪' : '首次启动时配置'}<small>${engineName()}</small></span></button>` +
     btn('about', '', '关于弧光', 'info');
 }
 function games() {
@@ -307,10 +317,20 @@ function graphics(id, s) {
  <p>${esc(renderers[s.renderer])} · 1792 × 1008 · Windows x64</p></div>${btn('config', id, '设置', 'settings')}</div>
  <p class="probeResult">${esc(summary)}</p>
  <p>A / D、方向键或左摇杆移动。空格或 Start 暂停，R 或 Y 重来，Esc 退出。</p>
- <div class="actions">${state ? '<span class="tag"><i class="dot live"></i>测试环境运行中</span>' + btn('stop', id, '强制停止', '', 'danger') : btn('probe', id, '试玩', 'play', 'primary') + btn('benchmark', id, '自动测试', 'bolt') + btn('controllers', id, '检测手柄', 'game')}${btn('log', id, '日志', 'list')}</div></div>`;
+ <div class="actions">${state ? '<span class="tag"><i class="dot live"></i>测试环境运行中</span>' + btn('stop', id, '强制停止', '', 'danger') : btn('probe', id, '试玩', 'play', 'primary') + btn('replay', id, '模拟回放', 'bolt') + btn('benchmark', id, '屏幕帧率') + btn('controllers', id, '检测手柄', 'game')}${btn('log', id, '日志', 'list')}</div></div>`;
+}
+function enginePicker() {
+  const toggle = (arm, label) => `<button aria-pressed="${arm === S.arm}" ${arm === S.arm ? 'disabled' : ''} data-do="switchEngine" data-id="${arm ? 'arm':'cx'}">${label}</button>`;
+  const switcher = S.os === 27 && !S.onlyArm
+    ? `<div class="engineChoice" role="group" aria-label="选择运行引擎">${toggle(false, 'WineCX')}${toggle(true, 'ARM64 · FEX')}</div>`
+    : btn('engineInfo', '', '检查组件', 'grid');
+  const sub = S.arm ? '原生 Rust 服务端 · FEX 运行 x86 和 x64 程序' : 'Rust 加载器与服务端 · 需要 Rosetta';
+  return `<div class="panel hostPanel">${row(S.arm ? 'Wine 12 · ARM64' : 'WineCX 11.19', sub, switcher)}
+    ${S.os === 27 && !S.onlyArm ? '<p class="engineHint">两个引擎分别保存游戏、设置和 Steam 登录状态。切换后保留原环境。</p>' : ''}</div>`;
 }
 function boxes() {
   return (
+    enginePicker() +
     Object.entries(S.settings)
       .filter(([id]) => id !== 'graphics')
       .map(([id, s]) => {
@@ -340,7 +360,7 @@ function render() {
   sidebar();
   const setup = S.ready
     ? ''
-    : `<div class="panel enginePanel"><div class="row"><div><h3>准备 Windows 运行库</h3><p>${S.localRuntime ? '优先使用本机兼容副本，也可以单独下载。' : 'WineCX 11.19 · 约 480 MB · 需要 Rosetta'}</p></div>${S.localRuntime ? btn('prepare', '', '使用本机副本', 'box', 'primary') : ''}${btn('downloadRuntime', '', '下载运行库', 'down', S.localRuntime ? '' : 'primary')}</div></div>`;
+    : `<div class="panel enginePanel"><div class="row"><div><h3>准备 ${S.arm ? 'ARM64' : 'Windows'} 运行库</h3><p>${S.localRuntime ? '可从本机复制，或下载经过校验的版本。' : S.arm ? 'MetalSharp Wine 17.0 · 约 1.63 GB · 不依赖 Rosetta' : 'WineCX 11.19 · 约 480 MB · 需要 Rosetta'}</p></div>${S.localRuntime ? btn('prepare', '', '使用本机副本', 'box', 'primary') : ''}${btn('downloadRuntime', '', '下载运行库', 'down', S.localRuntime ? '' : 'primary')}</div></div>`;
   p.innerHTML = setup + (tab === 'steam' ? steamPage() : tab === 'box' ? boxes() : libraryPage());
   p.scrollTop = y;
   fillArt();
@@ -524,15 +544,20 @@ async function click(op, id) {
     } finally { busy = false; }
     return;
   }
-  if (op === 'engineInfo' || op === 'controllers') {
+  if (op === 'switchEngine') {
+    if (Object.keys(live).length) return notify('请先退出正在运行的 Windows 程序。');
+    return act(op, id, null, '正在切换运行环境…', id === 'arm' ? '已切换到 ARM64 · FEX' : '已切换到 WineCX');
+  }
+  if (op === 'engineInfo' || op === 'controllers' || op === 'replay') {
     if (busy) return;
     m.close();
     busy = true;
-    notify(op === 'engineInfo' ? '正在核对运行库组件…' : '正在读取 Windows 手柄接口…', 'loading');
+    notify(op === 'replay' ? '正在回放 4,096 个角色的模拟和离屏画面…' : op === 'engineInfo' ? '正在核对运行库组件…' : '正在读取 Windows 手柄接口…', 'loading');
     try {
       const data = await rpc(op, id);
       $('#toast').className = '';
       if (op === 'engineInfo') engineInfo(data);
+      else if (op === 'replay') replayReport(data);
       else controllers(id, data);
     } finally {
       busy = false;
@@ -591,7 +616,7 @@ async function click(op, id) {
   if (op === 'about') {
     dialog(
       'Arclight  ·  弧光',
-      `<p>版本 ${esc(S.version)} · Apple Silicon</p><br><p>WineCX 11.19 · Rust 加载器、线程同步与手柄输入<br>DXMT / DXVK / WineD3D · Retina · MSync</p><br><p>快捷键　⌘ K 搜索　⌘ O 添加　⌘ R 刷新<br>游戏库中用 ← → 切换，回车启动。</p><br><p class="path">${esc(S.root)}</p><div class="actions">${btn('engineInfo', '', '检查组件', 'grid') + btn('root', 'steam', '打开数据目录', 'fold')}</div>`,
+      `<p>版本 ${esc(S.version)} · Apple Silicon</p><br><p>${S.arm ? 'Wine 12.0-rc1 · 原生 Rust 服务端与 FEX 指令翻译' : 'WineCX 11.19 · Rust 加载器、线程同步与手柄输入'}<br>DXMT / DXVK / WineD3D · Retina · MSync</p><br><p>快捷键　⌘ K 搜索　⌘ O 添加　⌘ R 刷新<br>游戏库中用 ← → 切换，回车启动。</p><br><p class="path">${esc(S.root)}</p><div class="actions">${btn('engineInfo', '', '检查组件', 'grid') + btn('root', 'steam', '打开数据目录', 'fold')}</div>`,
     );
     return;
   }
@@ -661,7 +686,7 @@ async function click(op, id) {
   if (op === 'downloadRuntime')
     return confirmBox(
       '下载 Windows 运行库？',
-      '从 GitHub 的 frankea/Whisky 项目下载指定的 4.8.6 运行库，约 480 MB。校验通过后安装到弧光的独立目录。',
+      S.arm ? '从 GitHub 下载 MetalSharp Wine 17.0，约 1.63 GB。校验 SHA-256 和开发者签名后安装。此引擎使用单独的游戏库。' : '从 GitHub 的 frankea/Whisky 项目下载指定的 4.8.6 运行库，约 480 MB。校验通过后安装到弧光的独立目录。',
       op,
       id,
       '下载并安装',
@@ -873,8 +898,33 @@ function controllers(id, readings) {
     ${rows}<p class="pixelHint">${hint}</p>
     <div class="actions">${btn('controllers', id, '再次检测', 'game')}${btn('dismiss', '', '完成', '', 'primary')}</div>`);
 }
+function replayReport({cpu, gpu}) {
+  const rate = (r) => r.fps.toLocaleString('zh-CN', {maximumFractionDigits:1});
+  const timing = (r) => `中位 ${r.p50.toFixed(3)} ms　P99 ${r.p99.toFixed(3)} ms`;
+  dialog('模拟回放', `<p>${engineName()} · ${esc(renderers[gpu.renderer])} · 1792 × 1008</p>
+    <div class="pixelResult"><strong>${rate(gpu)} 离屏帧/秒</strong><span>4,096 个角色 · 每帧 12 个工作任务</span></div>
+    ${row('CPU 模拟', timing(cpu), `<b>${rate(cpu)} 步/秒</b>`)}
+    ${row('D3D11 离屏绘制', timing(gpu), `<b>${gpu.frames} 帧</b>`)}
+    ${row('超过 16.67 ms', '离屏回放中的慢帧', `<b>${gpu.over16} 帧</b>`)}
+    <p class="pixelHint">离屏测试每帧等待 GPU 完成，不受屏幕刷新率限制。实际游戏帧率取决于游戏负载和显示设置。</p>
+    <div class="actions">${btn('dismiss', '', '完成', '', 'primary')}</div>`);
+}
 function engineInfo(info) {
   const parts = info.components;
+  if (info.host === 'arm64') {
+    const group = (name, sub, files) => {
+      const n = files.filter(f => parts.some(p => p.name === f && p.matches)).length;
+      return row(name, sub, `<span class="${n === files.length ? 'running' : 'tag'}">${n} / ${files.length}</span>`);
+    };
+    return dialog('引擎组件', `<p>弧光 ${esc(info.app)} · MetalSharp Wine 17.0</p>
+      <div class="pixelResult"><strong>${info.current ? 'ARM64 已就绪' : '运行库待检查'}</strong><span>Wine 12.0-rc1 · 不依赖 Rosetta</span></div>
+      ${group('原生服务端', 'Rust · 协议 995 · Unicode 表', ['Arclight Server · ARM64','l_intl.nls'])}
+      ${group('宿主组件', '原版签名包 · 加载器、驱动与 NT 运行库', ['wine','wineserver','ntdll.so','winemac.so','wine-host'])}
+      ${group('FEX 指令翻译', 'Windows x64 与 x86 · SHA-256', ['libarm64ecfex.dll','libwow64fex.dll'])}
+      ${group('窗口控制', 'Rust · Windows ARM64', ['ArcWindowArm.exe'])}
+      <p class="pixelHint">${info.current ? '已验证外部运行库的开发者签名和版本。弧光服务端独立运行。' : '请检查 ARM64 运行库和应用组件。'}</p>
+      <div class="actions">${btn('dismiss','','完成','','primary')}</div>`);
+  }
   const groups = [
     ['加载器', 'macOS · Windows 进程入口', 'wine'],
     ['NT 运行库', 'ntdll.so · 线程同步与等待', 'ntdll.so'],

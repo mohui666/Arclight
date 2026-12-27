@@ -7,8 +7,21 @@
 #include "user.h"
 
 C_ASSERT(sizeof(struct rectangle) == 16);
-C_ASSERT(sizeof(struct ratio) == 4);
 C_ASSERT(sizeof(data_size_t) == 4);
+#ifdef ARC_WINE_ARM
+extern void arc_scale_region_dpi(struct region *, unsigned int, unsigned int);
+void scale_region(struct region *r, unsigned int from, unsigned int to)
+{
+    arc_scale_region_dpi(r, from, to);
+}
+#else
+C_ASSERT(sizeof(struct ratio) == 4);
+extern void arc_scale_region_ratio(struct region *, struct ratio, struct ratio);
+void scale_region(struct region *r, struct ratio from, struct ratio to)
+{
+    arc_scale_region_ratio(r, from, to);
+}
+#endif
 void arc_set_error(unsigned int error) { set_error(error); }
 extern const struct rectangle *arc_region_data(const struct region *, size_t *);
 

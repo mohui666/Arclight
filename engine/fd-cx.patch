@@ -1,0 +1,35 @@
+--- a/server/fd.c
++++ b/server/fd.c
+@@ -20,6 +20,7 @@
+ 
+ 
+ #include "config.h"
++#include "guard.h"
+ 
+ #include <assert.h>
+ #include <dirent.h>
+@@ -1908,17 +1909,22 @@
+     }
+     else rw_mode = O_RDONLY;
+ 
+-    if ((fd->unix_fd = open( name, rw_mode | (flags & ~O_TRUNC), *mode )) == -1)
++    if ((fd->unix_fd = arc_open( name, rw_mode | (flags & ~O_TRUNC), *mode, current ? get_process_id( current->process ) : 0 )) == -1)
+     {
+         /* if we tried to open a directory for write access, retry read-only */
+         if (errno == EISDIR)
+         {
+             if ((access & FILE_UNIX_WRITE_ACCESS) || (flags & O_CREAT))
+-                fd->unix_fd = open( name, O_RDONLY | (flags & ~(O_TRUNC | O_CREAT | O_EXCL)), *mode );
++                fd->unix_fd = arc_open( name, O_RDONLY | (flags & ~(O_TRUNC | O_CREAT | O_EXCL)), *mode, current ? get_process_id( current->process ) : 0 );
+         }
+ 
+         if (fd->unix_fd == -1)
+         {
++            if (errno == EINTR)
++            {
++                set_error( STATUS_IO_TIMEOUT );
++                goto error;
++            }
+             /* check for trailing slash on file path */
+             if ((errno == ENOENT || (errno == ENOTDIR && !(options & FILE_DIRECTORY_FILE))) && name[strlen(name) - 1] == '/')
+                 set_error( STATUS_OBJECT_NAME_INVALID );

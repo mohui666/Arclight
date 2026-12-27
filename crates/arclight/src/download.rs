@@ -15,20 +15,26 @@ const URL: &str = "https://github.com/frankea/Whisky/releases/download/v4.8.6/Li
 const SHA256: &str = "60c0c393aa40cb697877676e6289efd4b55e032ad0778c2cd313865f6b5fad56";
 const SIZE: u64 = 479_521_903;
 
-fn verify(mut input: impl Read, expected: &str) -> Result<bool> {
+pub(crate) fn verify(mut input: impl Read, expected: &str) -> Result<bool> {
     let mut digest = Sha256::new();
     std::io::copy(&mut input, &mut digest)?;
     Ok(format!("{:x}", digest.finalize()) == expected)
 }
 
-fn fetch(path: &Path, progress: &mut impl FnMut(String)) -> Result<()> {
+fn fetch(
+    path: &Path,
+    url: &str,
+    size: u64,
+    digest: &str,
+    progress: &mut impl FnMut(String),
+) -> Result<()> {
     let len = || fs::symlink_metadata(path).map_or(0, |m| m.len());
     if let Ok(meta) = fs::symlink_metadata(path)
         && !meta.is_file()
     {
         return fail("下载路径不是普通文件。");
     }
-    if len() < SIZE {
+    if len() < size {
         let mut child = Command::new("/usr/bin/curl")
             .args([
                 "-q",
@@ -47,13 +53,13 @@ fn fetch(path: &Path, progress: &mut impl FnMut(String)) -> Result<()> {
                 "--max-time",
                 "1200",
                 "--max-filesize",
-                &SIZE.to_string(),
+                &size.to_string(),
                 "--continue-at",
                 "-",
                 "--output",
             ])
             .arg(path)
-            .arg(URL)
+            .arg(url)
             .stdin(Stdio::null())
             .spawn()?;
         let mut last = None;
@@ -68,7 +74,7 @@ fn fetch(path: &Path, progress: &mut impl FnMut(String)) -> Result<()> {
                 }
                 break;
             }
-            let pct = len().saturating_mul(100) / SIZE;
+            let pct = len().saturating_mul(100) / size;
             if last != Some(pct) {
                 progress(format!("正在下载运行库 · {pct}%"));
                 last = Some(pct);
@@ -77,7 +83,7 @@ fn fetch(path: &Path, progress: &mut impl FnMut(String)) -> Result<()> {
         }
     }
     progress("正在校验运行库…".into());
-    if len() != SIZE || !verify(File::open(path)?, SHA256)? {
+    if len() != size || !verify(File::open(path)?, digest)? {
         fs::remove_file(path)?;
         return fail("下载内容与固定版本不一致，未解压或安装。请重新下载。");
     }
@@ -98,8 +104,27 @@ impl Runtime {
             .truncate(false)
             .open(self.root.join("download.lock"))?;
         lock.try_lock().map_err(|_| "已有运行库下载任务。")?;
+        if self.arm {
+            if crate::arm::os_major() < 27 || !cfg!(target_arch = "aarch64") {
+                return fail("ARM64 与 FEX 运行库需要 Apple Silicon 和 macOS 27 或更高版本。");
+            }
+            let archive = self.root.join("MetalSharp-Wine-17.0-arm64.zip.part");
+            fetch(
+                &archive,
+                crate::arm::URL,
+                crate::arm::SIZE,
+                crate::arm::SHA256,
+                &mut progress,
+            )?;
+            progress("正在检查 ARM64 运行库签名与 FEX 模块…".into());
+            self.extract_arm(&archive)?;
+            if let Err(e) = fs::remove_file(archive) {
+                eprintln!("下载缓存未移除 · {e}");
+            }
+            return Ok(());
+        }
         let archive = self.root.join("WineCX-4.8.6.tar.gz.part");
-        fetch(&archive, &mut progress)?;
+        fetch(&archive, URL, SIZE, SHA256, &mut progress)?;
         progress("正在解压并配置弧光服务端…".into());
         let temp = self.root.join(format!(".extract-{}", stamp()));
         fs::create_dir(&temp)?;

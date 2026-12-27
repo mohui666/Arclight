@@ -39,6 +39,7 @@ fn fixture(root: &Path, id: u32, sub: &str, state: u32) -> Result<()> {
 }
 fn engine(root: &Path) -> Runtime {
     Runtime {
+        arm: false,
         home: root.into(),
         root: root.into(),
         rt: root.join("Runtime"),

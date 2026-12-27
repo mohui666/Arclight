@@ -1,4 +1,4 @@
-//! Rust replacements for WineCX 11.19 server modules. See engine/NOTICE.
+//! Shared replacements for WineCX 11.19 and native Wine 12 server modules.
 mod atom;
 mod display;
 #[cfg(all(target_os = "macos", not(test)))]
@@ -6,6 +6,8 @@ mod guard;
 mod handles;
 mod kernel;
 mod msync;
+#[cfg(feature = "wine12")]
+mod multiwait;
 mod region;
 mod timeouts;
 mod timer;

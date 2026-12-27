@@ -5,6 +5,13 @@ cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:$PATH"
 scripts/bootstrap.sh
 mkdir -p dist .work/Arclight.iconset
+out="$PWD/dist"
+minimum=14.0
+if [ "${ARCLIGHT_ARM_ONLY:-0}" = 1 ]; then
+    out="$out/arm64"
+    minimum=27.0
+    mkdir -p "$out"
+fi
 swift scripts/icon.swift .work/Arclight.iconset
 iconutil --convert icns -o .work/Arclight.icns .work/Arclight.iconset
 build="$(mktemp -d "$PWD/.work/package.XXXXXX")"
@@ -18,13 +25,21 @@ app="$build/Arclight.app"
 res="$app/Contents/Resources"
 mkdir -p "$res" "$app/Contents/MacOS"
 cp target/release/arclight "$app/Contents/MacOS/Arclight"
-cp .work/cxbuild/arc/{ArcRun.exe,ArcPixel32.exe,ArcPixel64.exe,wine,wineserver,ntdll.so} .work/Arclight.icns LICENSE engine/NOTICE .work/cx/AUTHORS "$res"
+cp .work/cxbuild/arc/{ArcRun.exe,ArcPixel32.exe,ArcPixel64.exe} .work/Arclight.icns LICENSE engine/NOTICE "$res"
 cp .work/cxbuild/arc/{SDL2.dll,README-SDL.txt} engine/SDL2-LICENSE.txt "$res"
-cp .work/cxbuild/arc/{ArcInput32.exe,ArcInput64.exe,ArcWindow.exe} "$res"
-while read -r digest file; do
-    mkdir -p "$res/$(dirname "$file")"
-    cp ".work/cxbuild/arc/$file" "$res/$file"
-done < engine/pe-original.sha256
+cp .work/cxbuild/arc/{ArcInput32.exe,ArcInput64.exe,ArcWindowArm.exe} "$res"
+cp -R .work/cxbuild/arc/arm64 "$res/"
+cp .work/winearm/AUTHORS "$res/arm64/AUTHORS"
+cp .work/llvm-arm/LICENSE.TXT "$res/arm64/LLVM-LICENSE.txt"
+native=(arm64/bin/wineserver)
+if [ "${ARCLIGHT_ARM_ONLY:-0}" != 1 ]; then
+    native+=(wine wineserver ntdll.so)
+    cp .work/cxbuild/arc/{wine,wineserver,ntdll.so,ArcWindow.exe} .work/cx/AUTHORS "$res"
+    while read -r digest file; do
+        mkdir -p "$res/$(dirname "$file")"
+        cp ".work/cxbuild/arc/$file" "$res/$file"
+    done < engine/pe-original.sha256
+fi
 node scripts/notices.cjs "$res/Rust-Dependencies.txt"
 ver=$(sed -nE 's/^version = "([0-9.]+)"$/\1/p' Cargo.toml | head -n1)
 cat > "$app/Contents/Info.plist" <<PLIST
@@ -42,21 +57,21 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <key>CFBundleVersion</key><string>$ver</string>
 <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.games</string>
-<key>LSMinimumSystemVersion</key><string>14.0</string>
+<key>LSMinimumSystemVersion</key><string>$minimum</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSPrincipalClass</key><string>NSApplication</string>
 <key>NSHumanReadableCopyright</key><string>Arclight · LGPL-2.1-or-later</string>
 </dict></plist>
 PLIST
 plutil -lint "$app/Contents/Info.plist"
-for file in wine wineserver ntdll.so; do codesign --verify --strict "$res/$file"; done
+for file in "${native[@]}"; do codesign --verify --strict "$res/$file"; done
 codesign --force --timestamp=none --sign - "$app"
 codesign --verify --deep --strict --verbose=2 "$app"
 swiftc scripts/publish.swift -o "$build/publish"
-"$build/publish" "$app" "$PWD/dist/Arclight.app"
-ditto -c -k --keepParent --norsrc dist/Arclight.app "$build/Arclight.zip"
+"$build/publish" "$app" "$out/Arclight.app"
+ditto -c -k --keepParent --norsrc "$out/Arclight.app" "$build/Arclight.zip"
 unzip -tq "$build/Arclight.zip"
-mv "$build/Arclight.zip" dist/Arclight.zip
+mv "$build/Arclight.zip" "$out/Arclight.zip"
 if [ "${1:-}" = "--install" ]; then
     mkdir -p "$HOME/Applications"
     dest="$HOME/Applications/Arclight.app"
@@ -69,7 +84,7 @@ if [ "${1:-}" = "--install" ]; then
         fi
     fi
     pending="$(mktemp -d "$HOME/Applications/.arclight.XXXXXX")"
-    ditto dist/Arclight.app "$pending/Arclight.app"
+    ditto "$out/Arclight.app" "$pending/Arclight.app"
     codesign --verify --deep --strict "$pending/Arclight.app"
     "$build/publish" "$pending/Arclight.app" "$dest"
     codesign --verify --deep --strict "$dest"

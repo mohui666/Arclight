@@ -18,10 +18,13 @@ fn monitor(raw: Rect, virt: Rect) -> Monitor {
 
 #[test]
 fn protocol_layout_and_empty_station() {
-    assert_eq!(size_of::<Monitor>(), 44);
+    assert_eq!(
+        size_of::<Monitor>(),
+        if cfg!(feature = "wine12") { 48 } else { 44 }
+    );
     assert_eq!(size_of::<Point>(), 8);
     assert_eq!(std::mem::offset_of!(Monitor, flags), 32);
-    assert_eq!(std::mem::offset_of!(Monitor, raw_dpi), 40);
+    assert_eq!(std::mem::offset_of!(Monitor, _dpi_fields), 36);
     // SAFETY: an empty station may have a null monitor array.
     unsafe {
         assert_eq!(arc_monitor_bounds(std::ptr::null(), 0, 1), Rect::default());
@@ -30,6 +33,18 @@ fn protocol_layout_and_empty_station() {
             u32::MAX
         );
     }
+}
+
+#[test]
+fn dpi_995_preserves_full_width_and_signed_rounding() {
+    let p = Point { x: -3, y: 3 };
+    assert_eq!(arc_dpi_point(p, 131_072, 65_536), Point { x: -2, y: 2 });
+    let r = rect(i32::MIN, -7, i32::MAX, 41);
+    assert_eq!(arc_dpi_rect(r, u32::MAX, u32::MAX), r);
+    assert_eq!(
+        arc_dpi_rect(r, 1, u32::MAX),
+        rect(i32::MIN, i32::MIN, i32::MAX, i32::MAX)
+    );
 }
 
 #[test]

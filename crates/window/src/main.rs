@@ -13,5 +13,5 @@ fn main() -> std::process::ExitCode {
 
 #[cfg(not(windows))]
 fn main() {
-    eprintln!("Compile this utility for x86_64-pc-windows-gnu.");
+    eprintln!("Compile for x86_64-pc-windows-gnu or aarch64-pc-windows-gnullvm.");
 }

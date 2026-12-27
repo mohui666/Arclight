@@ -1,0 +1,172 @@
+--- a/server/msync.c
++++ b/server/msync.c
+@@ -98,14 +98,14 @@
+     unsigned int server_waiters;
+ };
+ 
+-struct msync_waiter
+-{
+-    struct thread *thread;
+-    unsigned int slot_idx;
+-    unsigned int count;
+-    unsigned int *shm_idxs;
+-    struct msync_waiter *next;
+-};
++/* The poll thread owns the Rust reverse index. Wine still owns every
++ * MSync v6 shared word, generation, direct handoff and atomic pin. */
++C_ASSERT( MSYNC_SHM_SIZE / sizeof(struct msync_state) == (1u << 20) );
++struct arc_multi;
++extern struct arc_multi *arc_multi_new(void);
++extern int arc_multi_add( struct arc_multi *, unsigned int, const unsigned int *, unsigned int );
++extern void arc_multi_remove( struct arc_multi *, unsigned int, void (*)(unsigned int) );
++extern void arc_multi_wake( const struct arc_multi *, unsigned int, void (*)(unsigned int) );
+ 
+ static void **msync_pages;
+ static unsigned int msync_pages_count;
+@@ -114,7 +114,7 @@
+ static unsigned long long recycled_states, retired_states;
+ static int shared_fd = -1;
+ static long page_size;
+-static struct msync_waiter *msync_waiters;
++static struct arc_multi *wait_index;
+ static unsigned int *msync_multi_waiter_counts;
+ static unsigned int msync_multi_waiter_counts_count;
+ 
+@@ -553,26 +553,9 @@
+     if (!__atomic_load_n( &state->refcount, __ATOMIC_SEQ_CST )) recycle_state_slot( shm_idx );
+ }
+ 
+-static void remove_waiter( unsigned int slot_idx, struct thread *thread )
++static void remove_waiter( unsigned int slot_idx )
+ {
+-    struct msync_waiter **ptr = &msync_waiters;
+-
+-    while (*ptr)
+-    {
+-        struct msync_waiter *waiter = *ptr;
+-
+-        if (thread ? waiter->thread == thread : waiter->slot_idx == slot_idx)
+-        {
+-            unsigned int i;
+-
+-            *ptr = waiter->next;
+-            for (i = 0; i < waiter->count; i++) remove_multi_waiter( waiter->shm_idxs[i] );
+-            free( waiter->shm_idxs );
+-            free( waiter );
+-            continue;
+-        }
+-        ptr = &waiter->next;
+-    }
++    if (wait_index && slot_idx) arc_multi_remove( wait_index, slot_idx, remove_multi_waiter );
+ }
+ 
+ static int msync_state_signaled( unsigned int shm_idx )
+@@ -596,22 +579,15 @@
+     }
+ }
+ 
+-static void wake_waiters_for_object( unsigned int shm_idx )
++static void wake_registered_slot( unsigned int slot_idx )
+ {
+-    struct msync_waiter *waiter;
+-
+-    for (waiter = msync_waiters; waiter; waiter = waiter->next)
+-    {
+-        struct msync_state *slot;
+-        unsigned int i;
++    struct msync_state *slot = get_state( slot_idx );
++    if (slot) wake_wait_slot( slot );
++}
+ 
+-        for (i = 0; i < waiter->count; i++)
+-        {
+-            if (waiter->shm_idxs[i] != shm_idx) continue;
+-            if ((slot = get_state( waiter->slot_idx ))) wake_wait_slot( slot );
+-            break;
+-        }
+-    }
++static void wake_waiters_for_object( unsigned int shm_idx )
++{
++    if (wait_index) arc_multi_wake( wait_index, shm_idx, wake_registered_slot );
+ }
+ 
+ unsigned int msync_alloc_wait_slot(void)
+@@ -634,7 +610,6 @@
+ 
+ int msync_register_wait( unsigned int slot_idx, const unsigned int *shm_idxs, unsigned int count )
+ {
+-    struct msync_waiter *waiter;
+     struct msync_state *slot = get_state( slot_idx );
+     unsigned int i;
+ 
+@@ -642,7 +617,7 @@
+         get_state_type( slot ) != INPROC_SYNC_INTERNAL || !count || count > 64 ||
+         __atomic_load_n( &slot->high, __ATOMIC_SEQ_CST )) return 0;
+ 
+-    remove_waiter( slot_idx, NULL );
++    remove_waiter( slot_idx );
+ 
+     __atomic_store_n( &slot->low, 1, __ATOMIC_SEQ_CST );
+ 
+@@ -667,37 +642,20 @@
+         }
+     }
+ 
+-    if (!(waiter = mem_alloc( sizeof(*waiter) )))
++    if (!wait_index && !(wait_index = arc_multi_new()))
+     {
+         wake_wait_slot( slot );
+         return 0;
+     }
+-    if (!(waiter->shm_idxs = mem_alloc( count * sizeof(*waiter->shm_idxs) )))
++    for (i = 0; i < count; i++)
++        if (!add_multi_waiter( shm_idxs[i] )) break;
++
++    if (i < count || !arc_multi_add( wait_index, slot_idx, shm_idxs, count ))
+     {
+-        free( waiter );
++        while (i) remove_multi_waiter( shm_idxs[--i] );
+         wake_wait_slot( slot );
+         return 0;
+-    }
+-
+-    memcpy( waiter->shm_idxs, shm_idxs, count * sizeof(*waiter->shm_idxs) );
+-    waiter->thread = current;
+-    waiter->slot_idx = slot_idx;
+-    waiter->count = count;
+-
+-    for (i = 0; i < count; i++)
+-    {
+-        if (!add_multi_waiter( shm_idxs[i] ))
+-        {
+-            while (i) remove_multi_waiter( shm_idxs[--i] );
+-            free( waiter->shm_idxs );
+-            free( waiter );
+-            wake_wait_slot( slot );
+-            return 0;
+-        }
+     }
+-
+-    waiter->next = msync_waiters;
+-    msync_waiters = waiter;
+ 
+     for (i = 0; i < count; i++)
+     {
+@@ -717,7 +675,7 @@
+     if (!current || current->msync_wait_slot != slot_idx) return;
+     slot = get_state( slot_idx );
+     if (slot && __atomic_load_n( &slot->high, __ATOMIC_SEQ_CST )) return;
+-    remove_waiter( slot_idx, NULL );
++    remove_waiter( slot_idx );
+     if ((slot = get_state( slot_idx ))) wake_wait_slot( slot );
+ }
+ 
+@@ -768,7 +726,7 @@
+     struct msync_state *slot, *state;
+     unsigned int event_idx;
+ 
+-    remove_waiter( 0, thread );
++    remove_waiter( thread->msync_wait_slot );
+     if (!thread->msync_wait_slot) return;
+     slot = get_state( thread->msync_wait_slot );
+     if (slot && lock_state( slot, INPROC_SYNC_INTERNAL ))

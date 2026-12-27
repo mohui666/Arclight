@@ -274,9 +274,16 @@ extern "C" fn offset_region(r: &mut Region, x: i32, y: i32) {
 extern "C" fn mirror_region(client: &Rect, r: &mut Region) {
     r.mirror(client.right.wrapping_sub(client.left));
 }
-#[unsafe(no_mangle)]
+#[unsafe(export_name = "arc_scale_region_ratio")]
 extern "C" fn scale_region(r: &mut Region, from: Ratio, to: Ratio) {
-    let Some(scale) = Scale::new(from, to) else {
+    apply_scale(r, Scale::new(from, to));
+}
+#[unsafe(no_mangle)]
+extern "C" fn arc_scale_region_dpi(r: &mut Region, from: u32, to: u32) {
+    apply_scale(r, Scale::dpi(from, to));
+}
+fn apply_scale(r: &mut Region, scale: Option<Scale>) {
+    let Some(scale) = scale else {
         report(INVALID_PARAMETER);
         return;
     };

@@ -3,6 +3,17 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p .work/cxbuild/arc
 export PATH="$HOME/.cargo/bin:$PATH"
+source scripts/flags.sh
+(
+    export PATH="$PWD/.work/llvm-arm/bin:$PATH"
+    export CARGO_TARGET_AARCH64_PC_WINDOWS_GNULLVM_LINKER="$PWD/.work/llvm-arm/bin/aarch64-w64-mingw32-clang"
+    cargo rustc --offline --locked --release -p arc-window --target aarch64-pc-windows-gnullvm -- \
+        -L native="$PWD/.work/llvm-arm/aarch64-w64-mingw32/lib" -l static=unwind \
+        -C link-arg=-Wl,--no-insert-timestamp -C strip=symbols
+    cp target/aarch64-pc-windows-gnullvm/release/arc-window.exe .work/cxbuild/arc/ArcWindowArm.exe
+    llvm-objdump -p .work/cxbuild/arc/ArcWindowArm.exe >.work/arm-imports
+    if grep -qi libunwind.dll .work/arm-imports; then echo "Unexpected dynamic ARM unwind runtime" >&2; exit 1; fi
+)
 export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc
 cargo rustc --offline --locked --release -p arc-window --target x86_64-pc-windows-gnu -- \
     -C link-arg=-Wl,--no-insert-timestamp -C strip=symbols

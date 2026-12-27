@@ -999,3 +999,40 @@ button:disabled {
   opacity: 0.58;
   cursor: default;
 }
+.hostPanel {
+  padding-block: 16px;
+  background: linear-gradient(115deg, #1c2323, var(--panel) 75%);
+}
+.engineChoice {
+  padding: 4px;
+  display: flex;
+  flex-shrink: 0;
+  gap: 3px;
+  background: #0d1014ad;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+}
+.engineChoice button {
+  font-size: 12px;
+  padding: 0 14px;
+  min-height: 31px;
+  background: transparent;
+  border: none;
+  border-radius: 8px;
+  color: #abb0bb;
+}
+.engineChoice button[aria-pressed=true] {
+  background: #334135;
+  opacity: 1;
+  color: var(--primary);
+  cursor: default;
+}
+.engineChoice button:not(:disabled):hover {
+  background: #ffffff12;
+  color: white;
+}
+.hostPanel .engineHint {
+  font-size: 12px;
+  color: #9ba2ad;
+  margin-top: 7px;
+}

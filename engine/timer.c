@@ -100,11 +100,15 @@ int arc_timer_queue( struct timer *timer, struct thread *thread,
 
 int arc_timer_state( struct timer *timer )
 {
+#ifndef ARC_WINE_ARM
     if (get_inproc_device_fd() >= 0)
     {
         int idx = get_inproc_sync_fd( (struct inproc_sync *)timer->sync );
         return idx > 0 && arc_timer_slot( arc_msync_slot( idx ) );
     }
+#endif
+    /* On macOS protocol 995 the event callback itself reads MSync v6.
+       Never interpret that shared memory as a WineCX slot. */
     return timer->sync->ops->signaled( timer->sync, NULL );
 }
 

@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+mod arm;
 mod controllers;
 mod desktop;
 mod download;
@@ -31,9 +32,39 @@ fn stamp() -> u128 {
 }
 fn start() -> Result<()> {
     let mut args = env::args_os().skip(1);
-    let mode = args.next().unwrap_or_default();
-    let mut app = Library::open()?;
+    let mut mode = args.next().unwrap_or_default();
+    let arm = match mode.to_str() {
+        Some("--arm64" | "--cx") => {
+            let arm = mode == "--arm64";
+            mode = args.next().unwrap_or_default();
+            arm
+        }
+        _ if mode.is_empty()
+            || mode.to_string_lossy().starts_with("-psn_")
+            || Path::new(&mode).is_file() =>
+        {
+            arm::desktop_preference()?
+        }
+        _ => arm::prefer_arm(),
+    };
+    if cfg!(feature = "arm-only") && !arm {
+        return fail("此安装包仅包含独立 ARM64 引擎。");
+    }
+    let mut app = Library::open(arm)?;
     match mode.to_str().unwrap_or_default() {
+        "--replay" => {
+            let kind = args.next().unwrap_or_else(|| "offscreen".into());
+            let kind = kind.to_str().ok_or("模拟类型无效")?;
+            let count = match args.next() {
+                Some(n) => n.to_str().ok_or("帧数无效")?.parse()?,
+                None if kind == "cpu" => 12_000,
+                None => 2400,
+            };
+            if args.next().is_some() {
+                return fail("用法为 --replay [cpu|offscreen|present] [帧数]");
+            }
+            println!("{}", serde_json::to_string(&app.replay(kind, count)?)?);
+        }
         "--list" => println!("{}", serde_json::to_string_pretty(&app.snapshot()?)?),
         "--status" => println!("{}", serde_json::to_string_pretty(&app.status()?)?),
         "--engine-info" => println!("{}", serde_json::to_string_pretty(&app.engine.info()?)?),
@@ -184,7 +215,7 @@ fn start() -> Result<()> {
             }
         }
         "--help" => println!(
-            "Arclight · --prepare | --engine-info | --download-runtime | --init NAME | --list | --status | --import-steam [DIR] | --add-library DIR | --import-games | --steam | --shutdown-steam | --add FILE.exe | --play ID | --run NAME FILE.exe [ARGS] | --benchmark | --probe | --pixels NAME | --controllers NAME | --viewport ID | --resize ID WIDTH HEIGHT | --window-size ID (auto | WIDTH HEIGHT)"
+            "Arclight [--arm64 | --cx] · --prepare | --engine-info | --download-runtime | --init NAME | --list | --status | --import-steam [DIR] | --add-library DIR | --import-games | --steam | --shutdown-steam | --add FILE.exe | --play ID | --run NAME FILE.exe [ARGS] | --benchmark | --replay [cpu|offscreen|present] [FRAMES] | --probe | --pixels NAME | --controllers NAME | --viewport ID | --resize ID WIDTH HEIGHT | --window-size ID (auto | WIDTH HEIGHT)"
         ),
         "" => desktop::show(app)?,
         other if other.starts_with("-psn_") => desktop::show(app)?,

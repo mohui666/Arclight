@@ -113,4 +113,4 @@ for ((n=1;n<=rounds;n++)); do
     done
 done
 cd "$root"
-node scripts/replay.cjs "$out" "$rounds"
+node scripts/replay.cjs "$out" "$rounds" cx "$cpu" "$gpu"

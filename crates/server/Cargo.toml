@@ -7,6 +7,8 @@ license.workspace = true
 workspace = true
 [lib]
 crate-type = ["staticlib", "rlib"]
+[features]
+wine12 = []
 [dependencies]
 arc-sync = { path = "../sync" }
 libc = "=0.2.191"

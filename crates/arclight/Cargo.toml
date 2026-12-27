@@ -5,6 +5,8 @@ version.workspace = true
 license.workspace = true
 [lints]
 workspace = true
+[features]
+arm-only = []
 [dependencies]
 tao = "=0.38.0"
 wry = "=0.58.2"

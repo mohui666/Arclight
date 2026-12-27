@@ -87,6 +87,23 @@ fn apply(app: &mut Library, req: Request, proxy: EventLoopProxy<Message>) -> Res
             return app.snapshot();
         }
         "status" => return app.status(),
+        "switchEngine" => {
+            let arm = match (id.as_str(), crate::arm::os_major()) {
+                ("arm", 27..) => true,
+                ("cx", 0..=27) if !cfg!(feature = "arm-only") => false,
+                _ => return fail("所选引擎不适用于当前系统。"),
+            };
+            if app
+                .status()?
+                .as_object()
+                .is_some_and(|states| !states.is_empty())
+            {
+                return fail("请等 Windows 程序全部退出后再切换引擎。");
+            }
+            let next = Library::open(arm)?;
+            runtime::atomic_file(&app.engine.base().join("ui-engine"), id.as_bytes())?;
+            *app = next;
+        }
         "prepare" => app.engine.provision()?,
         "downloadRuntime" => {
             app.engine
@@ -242,6 +259,12 @@ fn apply(app: &mut Library, req: Request, proxy: EventLoopProxy<Message>) -> Res
         }
         "resetWindow" => app.save_window(&app.game(id)?, None)?,
         "engineInfo" => return app.engine.info(),
+        "replay" => {
+            idle(app, "graphics")?;
+            let cpu = app.replay("cpu", 12_000)?;
+            let gpu = app.replay("offscreen", 2400)?;
+            return Ok(json!({"cpu":cpu, "gpu":gpu}));
+        }
         "probe" | "benchmark" => {
             idle(app, "graphics")?;
             let mode = if req.op == "benchmark" {
@@ -314,7 +337,16 @@ fn apply(app: &mut Library, req: Request, proxy: EventLoopProxy<Message>) -> Res
             match value {
                 "game" => open(&app.game(id)?.dir)?,
                 "c" => open(&folder.join("drive_c"))?,
-                "save" => open(&folder.join("drive_c/users/crossover"))?,
+                "save" => {
+                    let users = folder.join("drive_c/users");
+                    let name = app.engine.home.file_name().unwrap_or_default();
+                    let user = if app.engine.arm {
+                        users.join(name)
+                    } else {
+                        users.join("crossover")
+                    };
+                    open(if user.is_dir() { &user } else { &users })?;
+                }
                 "logs" => open(&app.engine.root.join("Logs"))?,
                 "log" => open(&app.engine.log(id))?,
                 "root" => open(&app.engine.root)?,
@@ -367,7 +399,7 @@ pub fn show(mut app: Library) -> Result<()> {
         .write(true)
         .create(true)
         .truncate(false)
-        .open(app.engine.root.join("desktop.lock"))?;
+        .open(app.engine.base().join("desktop.lock"))?;
     if lock.try_lock().is_err() {
         return fail("弧光正在运行。");
     }

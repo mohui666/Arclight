@@ -1,12 +1,17 @@
 # 弧光 Arclight
 
-在 Apple Silicon Mac 上管理和运行 Windows 游戏。支持 Windows 版 Steam、本地 EXE、独立环境和 Retina。弧光将 WineCX 的加载器、NT 与 USER 句柄、部分线程同步、定时器、DLL 选择和 XInput 控制器转换迁移到 Rust。其余 Windows API 和图形翻译仍使用上游组件。
+在 Apple Silicon Mac 上管理和运行 Windows 游戏。支持 Windows 版 Steam、本地 EXE、独立环境和 Retina。弧光用 Rust 实现了部分 Wine 服务端、加载器、同步、DLL 选择、手柄输入和窗口控制。其余 Windows API、指令翻译和图形后端仍使用上游组件。
 
-本机实测 macOS 27.3.1。桌面应用是 arm64，游戏执行链依赖 x86_64 和 Rosetta。当前版本不支持 macOS 28。[Apple 对 Rosetta 适用范围的说明](https://support.apple.com/zh-cn/102527)
+| 引擎 | 运行路径 | 在 macOS 27.3.1 上的验证 |
+| --- | --- | --- |
+| WineCX 11.19 | x86_64 宿主，需要 Rosetta。Rust 加载器、NT 运行库选定模块、服务端和 XInput | Windows Steam 启动三款游戏，看到标题画面或菜单 |
+| ARM64 · FEX | 原生 ARM64 宿主与独立 Rust 服务端。FEX 执行 Windows x86/x64 指令 | 中文 Steam 登录页、Win32 窗口、定时器、同步、D3D11 读回及模拟回放。未登录账号 |
+
+macOS 27 的双引擎包可在「运行环境」切换。每套引擎使用独立的 Windows 目录、游戏副本和登录状态。macOS 28 起默认选择 ARM64 路径，避免依赖通用 Rosetta。**尚未在 macOS 28 实机验证。** 详见 [Apple 的 Rosetta 说明](https://support.apple.com/zh-cn/102527) 和 [原生引擎说明](docs/arm64.md)。
 
 ## 直接玩
 
-1. 打开 `~/Applications/Arclight.app`。首次运行时，在「运行环境」使用本机匹配的运行库，或下载约 480 MB 的固定版本。已配置的 Mac 可跳过这一步。
+1. 打开 `~/Applications/Arclight.app`。在「运行环境」选择引擎并使用本机匹配的副本，或下载固定版本。WineCX 约 480 MB，ARM64 约 1.63 GB。已配置的 Mac 可跳过这一步。
 2. 点击左侧 **Steam**。已有 Windows 客户端可选「从本机导入」。新安装可点「下载 SteamSetup.exe」，再点「运行安装程序」，选择刚下载的文件并沿用默认安装目录。[Valve 官方安装页](https://store.steampowered.com/about/)
 3. 在 **Windows 版 Steam** 内登录。可以直接下载游戏，也可以退出客户端后从已有的 Windows 游戏库导入。外接盘选「添加目录」并指向包含 `steamapps` 的上级目录。完成后按 `⌘R`。
 4. 在游戏库点 **开始游戏**。首次启动时 Steam 可能需要更新、同步云存档或确认启动参数。结束时优先使用游戏内的退出按钮。弧光的「运行中 → 退出游戏」会向当前游戏窗口请求正常关闭。
@@ -26,12 +31,12 @@
 
 ## 游戏、存档和日志
 
-默认数据目录为 `~/Library/Application Support/Arclight/`。在「关于弧光」可以直接打开。应用包和数据目录分离，更新应用包会保留游戏和设置。
+WineCX 的数据位于 `~/Library/Application Support/Arclight/`，ARM64 使用该目录下的 `ARM64/`。在「关于弧光」可以直接打开当前目录。应用包和数据目录分离，更新应用包会保留游戏和设置。
 
 | 位置 | 用途 |
 | --- | --- |
 | `Bottles/steam/drive_c` | Windows Steam 和通过它安装或导入的游戏 |
-| `Bottles/<环境名>/drive_c/users/crossover` | Windows 用户目录，部分存档在此。游戏也可能把存档放在其他位置 |
+| `Bottles/<环境名>/drive_c/users/` | Windows 用户目录，部分存档在此。游戏也可能把存档放在其他位置 |
 | `Runtime` | 独立运行库与弧光替换的组件。可在「关于弧光」核对运行库和应用包 |
 | `Covers`、`library.json` | 自定义封面、快捷方式、收藏、最近启动、环境设置和参数 |
 | `Logs` | 每个环境的本地运行日志和进程事件。进程事件只记录时间、PID、启动或退出、状态码和程序文件名 |
@@ -40,7 +45,7 @@
 
 ## 构建
 
-目标为 Apple Silicon，应用包最低版本标为 macOS 14。需要可运行 x86_64 的 Rosetta、Xcode 命令行工具、Rust stable 与 rustup、MinGW-w64（x86_64 和 i686）、Node.js 和常规 macOS 构建工具。开发中使用 Rust 1.99.0。源码构建脚本默认最多使用 3 个并发任务。
+目标为 Apple Silicon，需要 Xcode 命令行工具、Rust stable 与 rustup、MinGW-w64（x86_64 和 i686）、Node.js 和常规 macOS 构建工具。开发中使用 Rust 1.99.0。源码构建脚本默认最多使用 3 个并发任务。双引擎包最低系统版本标为 macOS 14，构建 WineCX 需要 Rosetta。独立 ARM64 包面向 macOS 27 及更高版本。
 
 ```sh
 # 有 Homebrew 时可用它安装交叉编译器和 Node.js
@@ -48,9 +53,11 @@ brew install mingw-w64 node
 scripts/package.sh
 # 需要更新本机安装版时先退出弧光
 scripts/package.sh --install
+# 只构建 ARM64 宿主，输出到 dist/arm64/
+ARCLIGHT_ARM_ONLY=1 scripts/package.sh
 ```
 
-`scripts/bootstrap.sh` 会校验固定版本的 WineCX 源码、Bison 和 SDL2，准备 x86_64 Rust 目标和锁定依赖。生成物分别在 `.work/`、`target/`、`dist/`。应用使用本地临时签名，尚未做 Apple Developer ID 签名和公证。压缩包不含 Windows Steam、账号、用户游戏或完整 Wine 运行库。
+`scripts/bootstrap.sh` 会校验对应的 Wine 源码、Bison、LLVM-MinGW 和 SDL2，准备 Rust 目标和锁定依赖。生成物分别在 `.work/`、`target/`、`dist/`。应用使用本地临时签名，尚未做 Apple Developer ID 签名和公证。压缩包不含 Windows Steam、账号、用户游戏或完整 Wine 运行库。
 
 ## 命令行
 
@@ -63,6 +70,10 @@ ARC="$HOME/Applications/Arclight.app/Contents/MacOS/Arclight"
 "$ARC" --controllers steam
 "$ARC" --pixels steam   # 请先退出该环境内的游戏和客户端
 "$ARC" --benchmark
+"$ARC" --arm64 --engine-info
+"$ARC" --arm64 --replay cpu 12000
+"$ARC" --arm64 --replay offscreen 2400
+"$ARC" --cx --replay offscreen 2400
 # 示例，先从 --list 核对自己的游戏 ID
 "$ARC" --play steam-4348910
 # 在游戏运行时读取真实窗口。以下示例使用一款 Unity 游戏
@@ -77,6 +88,8 @@ ARC="$HOME/Applications/Arclight.app/Contents/MacOS/Arclight"
 ## 实现与证据
 
 - [实测范围、性能数据和复测命令](docs/validation.md)
+- [ARM64 运行库、FEX、服务端 ABI 和离线测试](docs/arm64.md)
+- [Windows 游戏模拟器负载](tests/replay.hpp) 与 [Rust 角色更新](crates/replay/src)
 - [Rust 服务端](crates/server/src) 与 [WineCX 接口和补丁](engine)
 - [Darwin 加载器](crates/loader/src)、[ntdll](crates/ntdll/src)、[MSync](crates/sync/src)、[XInput](crates/xinput/src) 和 [Win32 窗口工具](crates/window/src)
 - [桌面应用与 Steam 适配](crates/arclight/src) 和 [内嵌界面](ui)

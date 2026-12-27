@@ -134,6 +134,7 @@ pub fn wait(cmd: Command, limit: u64) -> Result<()> {
 }
 #[derive(Clone)]
 pub struct Runtime {
+    pub arm: bool,
     pub home: PathBuf,
     pub root: PathBuf,
     pub resources: PathBuf,
@@ -142,7 +143,14 @@ pub struct Runtime {
 impl Runtime {
     /// A pipe can remain open in inherited Wine processes. Use one anonymous
     /// output file per probe and an independent read offset after PE exit.
-    pub(crate) fn capture(&self, mut cmd: Command) -> Result<(ExitStatus, String)> {
+    pub(crate) fn capture(&self, cmd: Command) -> Result<(ExitStatus, String)> {
+        self.capture_for(cmd, 60)
+    }
+    pub(crate) fn capture_for(
+        &self,
+        mut cmd: Command,
+        timeout: u64,
+    ) -> Result<(ExitStatus, String)> {
         use std::os::unix::fs::FileExt;
         let path = self.root.join("Logs").join(format!(".report-{}", stamp()));
         let output = File::options()
@@ -152,7 +160,7 @@ impl Runtime {
             .open(&path)?;
         fs::remove_file(path)?;
         cmd.stdout(output.try_clone()?);
-        let done = wait_status(cmd, 60)?;
+        let done = wait_status(cmd, timeout)?;
         let mut buffer = [0; 1024];
         let size = output.read_at(&mut buffer, 0)?;
         if size == buffer.len() {
@@ -160,7 +168,7 @@ impl Runtime {
         }
         Ok((done, std::str::from_utf8(&buffer[..size])?.to_owned()))
     }
-    pub fn new() -> Result<Self> {
+    pub fn new(arm: bool) -> Result<Self> {
         let home = PathBuf::from(env::var_os("HOME").ok_or("缺少用户目录")?);
         let root = env::var_os("ARCLIGHT_HOME")
             .map(PathBuf::from)
@@ -180,11 +188,16 @@ impl Runtime {
         {
             resources = source.join(".work/cxbuild/arc");
         }
+        let root = if arm { root.join("ARM64") } else { root };
+        if root.is_symlink() {
+            return fail("应用数据目录为符号链接。");
+        }
         let rt = root.join("Runtime");
         for sub in ["Logs", "Bottles", "Covers"] {
             fs::create_dir_all(root.join(sub))?
         }
         Ok(Self {
+            arm,
             home,
             root,
             rt,
@@ -205,11 +218,17 @@ impl Runtime {
         Ok(path)
     }
     pub fn ready(&self) -> bool {
+        if self.arm {
+            return self.arm_ready();
+        }
         self.rt.join("Wine/bin/wine64").is_file()
             && self.rt.join("Wine/bin/wineserver").is_file()
             && self.known_runtime()
     }
     pub fn local_source(&self) -> PathBuf {
+        if self.arm {
+            return self.arm_source();
+        }
         env::var_os("ARCLIGHT_RUNTIME_SOURCE")
             .map(PathBuf::from)
             .unwrap_or_else(|| {
@@ -228,6 +247,9 @@ impl Runtime {
             .open(self.root.join("runtime.lock"))?;
         lock.try_lock()
             .map_err(|_| "另一个进程正在配置运行库，请稍后再试。")?;
+        if self.arm {
+            return self.provision_arm(source);
+        }
         if self.ready() {
             return self.upgrade();
         }
@@ -261,7 +283,11 @@ impl Runtime {
     pub fn command(&self, id: &str, settings: Settings, tool: &str) -> Result<Command> {
         let prefix = self.bottle(id)?;
         let wine = self.rt.join("Wine");
-        let mut cmd = Command::new(wine.join("bin").join(tool));
+        let mut cmd = if self.arm {
+            self.arm_command(tool)?
+        } else {
+            Command::new(wine.join("bin").join(tool))
+        };
         for (key, _) in env::vars_os() {
             if key.to_string_lossy().starts_with("WINE") {
                 cmd.env_remove(key);
@@ -302,6 +328,12 @@ impl Runtime {
             .env("LANG", "zh_CN.UTF-8")
             .stdin(Stdio::null())
             .current_dir(&prefix);
+        if self.arm {
+            self.arm_environment(&mut cmd, settings);
+            if tool == "wine64" {
+                self.start_arm_server(id, settings)?;
+            }
+        }
         if id == "steam" {
             cmd.env("STEAM_RUNTIME", "0");
         }
@@ -326,11 +358,21 @@ impl Runtime {
             .map_err(|_| "这个环境正在初始化，请稍后再试。")?;
         fs::create_dir_all(&prefix)?;
         let marker = prefix.join(".arc-ready");
-        if !marker.is_file() {
+        let first = !marker.is_file();
+        let check_services = self.arm && !first && fs::read(&marker)? != b"arm-995-1";
+        let repair = check_services && !crate::arm::services_present(&prefix)?;
+        if repair && self.active(id)? {
+            return fail("请先退出这个环境中的 Windows 程序，再修复 ARM64 系统服务。");
+        }
+        if first || repair {
             let mut boot = self.command(
                 id,
                 Settings {
-                    renderer: Renderer::Wine,
+                    renderer: if self.arm {
+                        settings.renderer
+                    } else {
+                        Renderer::Wine
+                    },
                     ..settings
                 },
                 "wine64",
@@ -339,11 +381,14 @@ impl Runtime {
                 "WINEDLLOVERRIDES",
                 "mscoree=d;mshtml=d;winemenubuilder.exe=d",
             )
-            .args(["wineboot", "-i"]);
+            .args(["wineboot", if repair { "-u" } else { "-i" }]);
             wait(boot, 150)?;
             wait(self.command(id, settings, "wineserver")?.tap_arg("-w"), 90)?;
             if !prefix.join("system.reg").is_file() {
                 return fail("环境初始化失败，未找到 system.reg");
+            }
+            if self.arm && !crate::arm::services_present(&prefix)? {
+                return fail("ARM64 环境中的 RPC 或身份验证服务没有安装完整，请检查启动日志。");
             }
             // WineCX links these directories to the host by default. Keep game data
             // inside the new prefix. Never unlink ordinary files or directories.
@@ -363,7 +408,9 @@ impl Runtime {
                     }
                 }
             }
-            atomic_file(&marker, b"1")?;
+        }
+        if first || check_services {
+            atomic_file(&marker, if self.arm { b"arm-995-1" } else { b"1" })?;
         }
         let activity = if self.active(id)? {
             Activity::Running
@@ -379,6 +426,15 @@ impl Runtime {
             return fail("画面设置已改变，请先退出环境中的程序再启动。");
         }
         self.display(id, &prefix, settings)?;
+        if self.arm {
+            let backend = format!("{:?}", settings.renderer);
+            if activity == Activity::Idle
+                && !fs::read_to_string(prefix.join(".arc-graphics")).is_ok_and(|s| s == backend)
+            {
+                atomic_file(&prefix.join(".arc-graphics"), backend.as_bytes())?;
+            }
+            return Ok(());
+        }
         self.deploy_pe(&prefix, activity)?;
         self.deploy(&prefix, settings.renderer, activity)
     }

@@ -1,0 +1,129 @@
+--- a/server/window.c
++++ b/server/window.c
+@@ -35,6 +35,7 @@
+ #include "process.h"
+ #include "user.h"
+ #include "unicode.h"
++#include "display.h"
+ 
+ /* a window property */
+ struct property
+@@ -277,86 +278,26 @@
+ 
+ static struct rectangle monitors_get_union_rect( struct winstation *winstation, int is_raw )
+ {
+-    struct monitor_info *monitor, *end;
+-    struct rectangle rect = {0};
+-
+-    for (monitor = winstation->monitors, end = monitor + winstation->monitor_count; monitor < end; monitor++)
+-    {
+-        struct rectangle monitor_rect = is_raw ? monitor->raw : monitor->virt;
+-        if (monitor->flags & (MONITOR_FLAG_CLONE | MONITOR_FLAG_INACTIVE)) continue;
+-        union_rect( &rect, &rect, &monitor_rect );
+-    }
+-
+-    return rect;
++    return arc_monitor_bounds( winstation->monitors, winstation->monitor_count, is_raw );
+ }
+ 
+-/* returns the largest intersecting or nearest monitor, keep in sync with win32u/sysparams.c */
+-static struct monitor_info *get_monitor_from_rect( struct winstation *winstation, const struct rectangle *rect, bool is_raw )
++static struct monitor_info *get_monitor_from_rect( struct winstation *winstation, const struct rectangle *rect, int is_raw )
+ {
+-    struct monitor_info *monitor, *nearest = NULL, *found = NULL, *end;
+-    unsigned int max_area = 0, min_distance = -1;
+-
+-    for (monitor = winstation->monitors, end = monitor + winstation->monitor_count; monitor < end; monitor++)
+-    {
+-        struct rectangle intersect, target = is_raw ? monitor->raw : monitor->virt;
+-
+-        if (monitor->flags & (MONITOR_FLAG_CLONE | MONITOR_FLAG_INACTIVE)) continue;
+-
+-        if (intersect_rect( &intersect, &target, rect ))
+-        {
+-            /* check for larger intersecting area */
+-            unsigned int area = (intersect.right - intersect.left) * (intersect.bottom - intersect.top);
+-
+-            if (area > max_area)
+-            {
+-                max_area = area;
+-                found = monitor;
+-            }
+-        }
+-
+-        if (!found)  /* if not intersecting, check for min distance */
+-        {
+-            unsigned int distance, x, y;
+-
+-            if (rect->right <= target.left) x = target.left - rect->right;
+-            else if (target.right <= rect->left) x = rect->left - target.right;
+-            else x = 0;
+-
+-            if (rect->bottom <= target.top) y = target.top - rect->bottom;
+-            else if (target.bottom <= rect->top) y = rect->top - target.bottom;
+-            else y = 0;
+-
+-            distance = x * x + y * y;
+-            if (distance < min_distance)
+-            {
+-                min_distance = distance;
+-                nearest = monitor;
+-            }
+-        }
+-    }
+-
+-    return found ? found : nearest;
++    unsigned int i = arc_monitor_for_rect( winstation->monitors, winstation->monitor_count, *rect, is_raw );
++    if (i >= winstation->monitor_count) return NULL;
++    return &winstation->monitors[i];
+ }
+ 
+ static void map_point_raw_to_virt( struct desktop *desktop, int *x, int *y )
+ {
+-    int width_from, height_from, width_to, height_to;
+-    struct rectangle rect = {*x, *y, *x + 1, *y + 1};
++    struct rectangle rect = {*x, *y, *x + (*x < INT_MAX), *y + (*y < INT_MAX)};
+     struct monitor_info *monitor;
++    struct arc_point p;
+ 
+-    if (!(monitor = get_monitor_from_rect( desktop->winstation, &rect, true ))) return;
+-    width_to = monitor->virt.right - monitor->virt.left;
+-    height_to = monitor->virt.bottom - monitor->virt.top;
+-    width_from = monitor->raw.right - monitor->raw.left;
+-    height_from = monitor->raw.bottom - monitor->raw.top;
+-
+-    *x = *x * 2 - (monitor->raw.left * 2 + width_from);
+-    *x = (*x * width_to * 2 + width_from) / (width_from * 2);
+-    *x = (*x + monitor->virt.left * 2 + width_to) / 2;
+-
+-    *y = *y * 2 - (monitor->raw.top * 2 + height_from);
+-    *y = (*y * height_to * 2 + height_from) / (height_from * 2);
+-    *y = (*y + monitor->virt.top * 2 + height_to) / 2;
++    if (!(monitor = get_monitor_from_rect( desktop->winstation, &rect, 1 ))) return;
++    p = arc_raw_to_virtual( (struct arc_point){*x, *y}, monitor->raw, monitor->virt );
++    *x = p.x;
++    *y = p.y;
+ }
+ 
+ /* get the per-monitor DPI for a window */
+@@ -897,8 +838,9 @@
+     if (!from) from = get_monitor_dpi( win );
+     if (!to) to = get_monitor_dpi( win );
+     if (from == to) return;
+-    *x = scale_dpi( *x, from, to );
+-    *y = scale_dpi( *y, from, to );
++    struct arc_point p = arc_dpi_point( (struct arc_point){*x, *y}, from, to );
++    *x = p.x;
++    *y = p.y;
+ }
+ 
+ /* map a window rectangle between different DPI scaling levels */
+@@ -907,7 +849,7 @@
+     if (!from) from = get_monitor_dpi( win );
+     if (!to) to = get_monitor_dpi( win );
+     if (from == to) return;
+-    scale_dpi_rect( rect, from, to );
++    *rect = arc_dpi_rect( *rect, from, to );
+ }
+ 
+ /* map a region between different DPI scaling levels */

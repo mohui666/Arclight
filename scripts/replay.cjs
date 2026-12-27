@@ -3,15 +3,16 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
-const [root, repeats] = process.argv.slice(2);
+const [root, repeats, platform='cx', cpuFrames, gpuFrames] = process.argv.slice(2);
 const rounds = Number(repeats);
 const median = xs => {
   const sorted = [...xs].sort((a,b)=>a-b);
   return (sorted[Math.floor((xs.length-1)/2)] + sorted[Math.floor(xs.length/2)]) / 2;
 };
 const tidy = x => Math.round(10000*x)/10000;
-const engines = ['devel','stock','arc'];
-const report = {rounds, sha256: fs.readFileSync(path.join(root,'binaries'),'utf8').trim().split('\n'), workloads:{}};
+assert(['arm','cx'].includes(platform));
+const engines = platform==='arm' ? ['stock','arc'] : ['devel','stock','arc'];
+const report = {platform, rounds, sha256: fs.readFileSync(path.join(root,'binaries'),'utf8').trim().split('\n'), workloads:{}};
 const stats = ['fps','p50','p95','p99','p999','low1','over8','over16','cpuMs','seconds'];
 function audit(file) {
   const raw = fs.readFileSync(file,'utf8').split(/\r?\n/);
@@ -41,6 +42,8 @@ for (const kind of ['cpu','offscreen']) {
       const r = audit(path.join(root,`${n}-${engine}-${kind}.txt`));
       const key = Object.fromEntries(['arch','mode','actors','jobs','frames','width','height','state','geometry','pixels'].map(k=>[k,r[k]]));
       assert.equal(r.mode,kind);
+      const requested=kind==='cpu'?cpuFrames:gpuFrames;
+      if (requested!==undefined) assert.equal(r.frames,Number(requested));
       assert.equal(r.arch,64);
       assert(r.actors===4096 && r.jobs===12 && r.state!=='00000000');
       if (kind==='offscreen') {
@@ -57,7 +60,7 @@ for (const kind of ['cpu','offscreen']) {
       stalls16: values('over16').reduce((a,b)=>a+b,0),
       stalls8: values('over8').reduce((a,b)=>a+b,0), runs };
   }
-  for (const base of engines.slice(0,2)) {
+  for (const base of engines.filter(name => name !== 'arc')) {
     const a=summary.arc,b=summary[base];
     paired[base]={fpsPercent:tidy((a.median.fps/b.median.fps-1)*100),
       p99Percent:tidy((a.median.p99/b.median.p99-1)*100),
