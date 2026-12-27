@@ -18,6 +18,7 @@ use std::{
 const VERSION: &str = concat!("WineCX 11.19 / Arclight ", env!("CARGO_PKG_VERSION"), "\n");
 const PREVIOUS: &str = "WineCX 11.19 / Arclight 0.1\n";
 const V02: &str = "WineCX 11.19 / Arclight 0.2.0\n";
+const V03: &str = "WineCX 11.19 / Arclight 0.3.0\n";
 const LOADER: &str = "Wine/lib/wine/x86_64-unix/wine";
 const PARTS: &[(&str, &str)] = &[
     ("wine", LOADER),
@@ -72,7 +73,7 @@ fn validate_links(root: &Path) -> Result<()> {
 impl Runtime {
     pub(crate) fn known_runtime(&self) -> bool {
         fs::read_to_string(self.rt.join("arc-version"))
-            .is_ok_and(|v| matches!(v.as_str(), PREVIOUS | V02 | VERSION))
+            .is_ok_and(|v| matches!(v.as_str(), PREVIOUS | V02 | V03 | VERSION))
     }
 
     fn require_idle(&self) -> Result<()> {

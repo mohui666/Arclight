@@ -2,5 +2,6 @@
 *.patch -text -whitespace
 *.sh text eol=lf
 *.rs text eol=lf
+*.json.gz binary
 LICENSE -whitespace
 engine/*LICENSE* -whitespace

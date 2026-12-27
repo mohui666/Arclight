@@ -4,7 +4,7 @@
  #define MSYNC_REGISTER_SLEEP_NS 1000000
  
  static int msync_register_spins = MSYNC_REGISTER_SPINS;
-+static unsigned int arc_poll_ns = 4500;
++static unsigned int arc_poll_ns = ~0u; /* adaptive until explicitly overridden */
  
  /*
   * Faster to directly do the syscall and inline everything, taken and slightly adapted

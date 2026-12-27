@@ -7,10 +7,10 @@ const [root, repeats, platform='cx', cpuFrames, gpuFrames] = process.argv.slice(
 const rounds = Number(repeats);
 const {median, tidy, changes} = require('./statistics.cjs');
 assert(Number.isInteger(rounds) && rounds>0);
-assert(['arm','cx'].includes(platform));
-const engines = platform==='arm' ? ['stock','arc'] : ['devel','stock','arc'];
+assert(['arm','cx','poll'].includes(platform));
+const engines = {arm: ['stock','arc'], cx: ['devel','stock','arc'], poll: ['0','4500','10000','arc']}[platform];
 const report = {platform, rounds, sha256: fs.readFileSync(path.join(root,'binaries'),'utf8').trim().split('\n'), workloads:{}};
-assert.equal(report.sha256.length, platform === 'arm' ? 5 : 2);
+assert.equal(report.sha256.length, {arm:5,cx:2,poll:3}[platform]);
 assert(report.sha256.every(x=>/^[0-9a-f]{64}$/.test(x)));
 const stats = ['fps','p50','p95','p99','p999','low1','over8','over16','cpuMs','seconds'];
 function audit(file) {

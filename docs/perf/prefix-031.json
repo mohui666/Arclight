@@ -1,0 +1,263 @@
+{
+  "unit": "seconds",
+  "candidate": {
+    "timings": {
+      "cx": {
+        "first": 56.023,
+        "second": 1.533,
+        "recovery": 23.436,
+        "restored": 1.545,
+        "control": 20.236,
+        "alternate": 7.287
+      },
+      "arm64": {
+        "first": 19.683,
+        "second": 2.457,
+        "recovery": 19.298,
+        "restored": 2.465,
+        "control": 14.647,
+        "alternate": 5.313
+      }
+    },
+    "probes": [
+      {
+        "passed": true,
+        "renderer": "dxmt",
+        "requested": 192,
+        "readings": [
+          {
+            "arch": 64,
+            "api": 11,
+            "feature": 45056,
+            "dpi": 192,
+            "width": 2940,
+            "height": 1912,
+            "pixels": 5621280,
+            "mismatch": 0
+          },
+          {
+            "arch": 32,
+            "api": 11,
+            "feature": 45056,
+            "dpi": 192,
+            "width": 2940,
+            "height": 1912,
+            "pixels": 5621280,
+            "mismatch": 0
+          }
+        ]
+      },
+      {
+        "passed": true,
+        "renderer": "dxmt",
+        "requested": 144,
+        "readings": [
+          {
+            "arch": 64,
+            "api": 11,
+            "feature": 45056,
+            "dpi": 144,
+            "width": 2940,
+            "height": 1912,
+            "pixels": 5621280,
+            "mismatch": 0
+          },
+          {
+            "arch": 32,
+            "api": 11,
+            "feature": 45056,
+            "dpi": 144,
+            "width": 2940,
+            "height": 1912,
+            "pixels": 5621280,
+            "mismatch": 0
+          }
+        ]
+      },
+      {
+        "passed": true,
+        "renderer": "dxmt",
+        "requested": 192,
+        "readings": [
+          {
+            "arch": 64,
+            "api": 11,
+            "feature": 45056,
+            "dpi": 192,
+            "width": 2940,
+            "height": 1836,
+            "pixels": 5397840,
+            "mismatch": 0
+          },
+          {
+            "arch": 32,
+            "api": 11,
+            "feature": 45056,
+            "dpi": 192,
+            "width": 2940,
+            "height": 1836,
+            "pixels": 5397840,
+            "mismatch": 0
+          }
+        ]
+      },
+      {
+        "passed": true,
+        "renderer": "dxmt",
+        "requested": 144,
+        "readings": [
+          {
+            "arch": 64,
+            "api": 11,
+            "feature": 45056,
+            "dpi": 144,
+            "width": 2940,
+            "height": 1836,
+            "pixels": 5397840,
+            "mismatch": 0
+          },
+          {
+            "arch": 32,
+            "api": 11,
+            "feature": 45056,
+            "dpi": 144,
+            "width": 2940,
+            "height": 1836,
+            "pixels": 5397840,
+            "mismatch": 0
+          }
+        ]
+      }
+    ]
+  },
+  "installed": {
+    "timings": {
+      "cx": {
+        "first": 55.736,
+        "second": 1.519,
+        "recovery": 23.315,
+        "restored": 1.524,
+        "control": 20.261,
+        "alternate": 7.194
+      },
+      "arm64": {
+        "first": 18.419,
+        "second": 2.45,
+        "recovery": 18.956,
+        "restored": 2.445,
+        "control": 14.456,
+        "alternate": 5.26
+      }
+    },
+    "probes": [
+      {
+        "passed": true,
+        "renderer": "dxmt",
+        "requested": 192,
+        "readings": [
+          {
+            "arch": 64,
+            "api": 11,
+            "feature": 45056,
+            "dpi": 192,
+            "width": 2940,
+            "height": 1912,
+            "pixels": 5621280,
+            "mismatch": 0
+          },
+          {
+            "arch": 32,
+            "api": 11,
+            "feature": 45056,
+            "dpi": 192,
+            "width": 2940,
+            "height": 1912,
+            "pixels": 5621280,
+            "mismatch": 0
+          }
+        ]
+      },
+      {
+        "passed": true,
+        "renderer": "dxmt",
+        "requested": 144,
+        "readings": [
+          {
+            "arch": 64,
+            "api": 11,
+            "feature": 45056,
+            "dpi": 144,
+            "width": 2940,
+            "height": 1912,
+            "pixels": 5621280,
+            "mismatch": 0
+          },
+          {
+            "arch": 32,
+            "api": 11,
+            "feature": 45056,
+            "dpi": 144,
+            "width": 2940,
+            "height": 1912,
+            "pixels": 5621280,
+            "mismatch": 0
+          }
+        ]
+      },
+      {
+        "passed": true,
+        "renderer": "dxmt",
+        "requested": 192,
+        "readings": [
+          {
+            "arch": 64,
+            "api": 11,
+            "feature": 45056,
+            "dpi": 192,
+            "width": 2940,
+            "height": 1836,
+            "pixels": 5397840,
+            "mismatch": 0
+          },
+          {
+            "arch": 32,
+            "api": 11,
+            "feature": 45056,
+            "dpi": 192,
+            "width": 2940,
+            "height": 1836,
+            "pixels": 5397840,
+            "mismatch": 0
+          }
+        ]
+      },
+      {
+        "passed": true,
+        "renderer": "dxmt",
+        "requested": 144,
+        "readings": [
+          {
+            "arch": 64,
+            "api": 11,
+            "feature": 45056,
+            "dpi": 144,
+            "width": 2940,
+            "height": 1836,
+            "pixels": 5397840,
+            "mismatch": 0
+          },
+          {
+            "arch": 32,
+            "api": 11,
+            "feature": 45056,
+            "dpi": 144,
+            "width": 2940,
+            "height": 1836,
+            "pixels": 5397840,
+            "mismatch": 0
+          }
+        ]
+      }
+    ]
+  }
+}

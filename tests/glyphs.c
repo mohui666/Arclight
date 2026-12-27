@@ -6,7 +6,10 @@
 #include <stdint.h>
 #include <stdio.h>
 
-static const WCHAR chars[] = L"出现错误重试取消";
+/* Unique characters from the Simplified Chinese transport error dialog,
+ * common buttons and the original retry probe. No client or login required.
+ * Include the full-width punctuation around the hexadecimal error code. */
+static const WCHAR chars[] = L"一下之以传信出动发取启外多定息意择新时更消现生确试误输退选重错项（）。：";
 enum { N = sizeof(chars)/sizeof(chars[0]) - 1 };
 
 static int distinct(HDC dc, int by_index, const WORD *indices)
@@ -18,6 +21,8 @@ static int distinct(HDC dc, int by_index, const WORD *indices)
     for (int i = 0; i < N; ++i) {
         if (by_index && (indices[i] == 0xffff || !indices[i])) continue;
         GLYPHMETRICS gm;
+        /* Drivers need not write every byte of the scanline padding. */
+        ZeroMemory(data, sizeof(data));
         DWORD size = GetGlyphOutlineW(dc, by_index ? indices[i] : chars[i],
             GGO_GRAY8_BITMAP | (by_index ? GGO_GLYPH_INDEX : 0),
             &gm, sizeof(data), data, &transform);
@@ -49,12 +54,15 @@ int main(int argc, char **argv)
                 OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,DEFAULT_PITCH,families[f]);
             if (!font) return 3;
             HGDIOBJ old = SelectObject(dc,font);
+            WCHAR selected[LF_FACESIZE];
+            if (!old || !GetTextFaceW(dc, LF_FACESIZE, selected)) return 5;
             WORD indices[N];
             if (GetGlyphIndicesW(dc,chars,N,indices,GGI_MARK_NONEXISTING_GLYPHS) != N) return 4;
             int by_char = distinct(dc,0,indices), by_id = distinct(dc,1,indices);
-            printf("%-20ls %dpx char=%d index=%d/%d\n",families[f],height,by_char,by_id,N);
+            int exact = !lstrcmpiW(selected, families[f]);
+            printf("%-20ls %dpx char=%d index=%d/%d exact=%d\n",families[f],height,by_char,by_id,N,exact);
             if (argc > 1 && !lstrcmpA(argv[1],"check") && f == 1 &&
-                (by_char != N || by_id != N)) failures++;
+                (!exact || by_char != N || by_id != N)) failures++;
             SelectObject(dc,old);
             DeleteObject(font);
         }

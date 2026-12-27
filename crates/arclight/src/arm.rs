@@ -100,12 +100,24 @@ pub fn services_present(prefix: &Path) -> Result<bool> {
                 _ => 0,
             };
         } else if section != 0 && line.starts_with(br#""ImagePath"="#) {
-            let exe: &[u8] = if section == 1 {
-                b"rpcss.exe"
+            let exe = if section == 1 {
+                "rpcss.exe"
             } else {
-                b"lsass.exe"
+                "lsass.exe"
             };
-            if line.windows(exe.len()).any(|s| s.eq_ignore_ascii_case(exe)) {
+            let Some(value) = std::str::from_utf8(&line)
+                .ok()
+                .and_then(|s| s.strip_prefix(r#""ImagePath"="#))
+            else {
+                continue;
+            };
+            let value = value.strip_prefix("str(2):").unwrap_or(value).trim_end();
+            if value
+                .strip_prefix('"')
+                .and_then(|s| s.strip_suffix('"'))
+                .and_then(|s| s.rsplit(['\\', '/']).next())
+                .is_some_and(|s| s.eq_ignore_ascii_case(exe))
+            {
                 found |= section;
             }
             if found == 3 {
@@ -407,6 +419,11 @@ mod tests {
             format!("{sam}\n{sam_path}\n{rpc}\n[Other]\n{rpc_path}"),
         )?;
         assert!(!services_present(dir.path())?);
+        for wrong in ["rpcss.exe.bak", "old-rpcss.exe", "rpcss.exe\\\\other.exe"] {
+            let invalid = rpc_path.replace("rpcss.exe", wrong);
+            fs::write(&file, format!("{sam}\n{sam_path}\n{rpc}\n{invalid}"))?;
+            assert!(!services_present(dir.path())?);
+        }
         fs::write(&file, format!("{sam}\n{sam_path}\n{rpc}\n{rpc_path}"))?;
         assert!(services_present(dir.path())?);
         fs::write(system.join("lsass.exe"), [])?;

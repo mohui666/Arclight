@@ -5,10 +5,10 @@ members = ["crates/arclight", "crates/server", "crates/loader", "crates/sync", "
 [workspace.package]
 edition = "2024"
 license = "LGPL-2.1-or-later"
-version = "0.3.0"
+version = "0.3.1"
 
 [workspace.dependencies]
-arc-sync = { version = "=0.3.0", path = "crates/sync" }
+arc-sync = { version = "=0.3.1", path = "crates/sync" }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

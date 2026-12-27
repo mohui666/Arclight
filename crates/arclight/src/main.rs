@@ -7,6 +7,7 @@ mod engine;
 mod launch;
 mod library;
 mod pixels;
+mod prefix;
 mod probe;
 mod runtime;
 mod session;

@@ -1,4 +1,4 @@
-//! macOS publication primitive. The desktop application itself forbids unsafe code.
+//! macOS file and process primitives. The desktop application forbids unsafe code.
 use std::{ffi::CString, io, os::unix::ffi::OsStrExt, path::Path};
 
 /// Wine's own F_GETLK test for a running prefix. A stale directory or a
@@ -77,6 +77,16 @@ pub fn publish_directory(stage: &Path, destination: &Path) -> io::Result<()> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => libc::RENAME_EXCL,
         Err(e) => return Err(e),
     };
+    rename_directory(stage, destination, mode)
+}
+
+/// Never exchange an existing environment, including one that appeared
+/// while another process was preparing a new directory.
+pub fn publish_new(stage: &Path, destination: &Path) -> io::Result<()> {
+    rename_directory(stage, destination, libc::RENAME_EXCL)
+}
+
+fn rename_directory(stage: &Path, destination: &Path, mode: libc::c_uint) -> io::Result<()> {
     if !stage.symlink_metadata()?.is_dir() {
         return Err(io::ErrorKind::NotADirectory.into());
     }
@@ -85,6 +95,23 @@ pub fn publish_directory(stage: &Path, destination: &Path) -> io::Result<()> {
     // SAFETY: both pointers are NUL-terminated pathnames valid through the
     // synchronous call. No buffers are written through the supplied pointers.
     if unsafe { libc::renamex_np(from.as_ptr(), to.as_ptr(), mode) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+/// This optimization requires clone support. A plain recursive copy could
+/// consume gigabytes per prefix, so report failure instead of falling back.
+pub fn clone_directory(source: &Path, destination: &Path) -> io::Result<()> {
+    const CLONE_NOFOLLOW: u32 = 0x0001;
+    if !source.symlink_metadata()?.is_dir() {
+        return Err(io::ErrorKind::NotADirectory.into());
+    }
+    let from = CString::new(source.as_os_str().as_bytes())?;
+    let to = CString::new(destination.as_os_str().as_bytes())?;
+    // SAFETY: both pointers refer to live NUL-terminated paths throughout
+    // the call. The Darwin clonefile API requires a new destination.
+    if unsafe { libc::clonefile(from.as_ptr(), to.as_ptr(), CLONE_NOFOLLOW) } != 0 {
         return Err(io::Error::last_os_error());
     }
     Ok(())

@@ -3,6 +3,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:$PATH"
+# Wine's generated Makefile does not track CFLAGS changes. Drop stale
+# Mac driver objects on release builds before linking the Rust display code.
+if [ "${ARCLIGHT_ARM_ONLY:-0}" != 1 ] && [ -f .work/cxbuild/Makefile ]; then
+    make -C .work/cxbuild dlls/winemac.drv/clean
+fi
 scripts/bootstrap.sh
 mkdir -p dist .work/Arclight.iconset
 out="$PWD/dist"

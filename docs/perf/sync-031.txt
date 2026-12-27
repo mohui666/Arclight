@@ -1,0 +1,30 @@
+upstream 1 us 11.79 1.74
+upstream 1 us 11.60 1.79
+upstream 1 us 11.96 1.79
+upstream 1 rss 21143552
+upstream 1 footprint 19977272
+arclight 1 us 1.35 1.60
+arclight 1 us 1.39 1.59
+arclight 1 us 1.42 1.60
+arclight 1 rss 17408000
+arclight 1 footprint 16106696
+arclight 2 us 1.29 1.57
+arclight 2 us 1.38 1.55
+arclight 2 us 1.35 1.54
+arclight 2 rss 17457152
+arclight 2 footprint 16155848
+upstream 2 us 11.28 1.72
+upstream 2 us 11.66 1.76
+upstream 2 us 11.51 1.83
+upstream 2 rss 21159936
+upstream 2 footprint 19956744
+upstream 3 us 11.49 1.71
+upstream 3 us 11.93 1.74
+upstream 3 us 11.57 1.75
+upstream 3 rss 21151744
+upstream 3 footprint 19997776
+arclight 3 us 1.32 1.52
+arclight 3 us 1.40 1.55
+arclight 3 us 1.36 1.55
+arclight 3 rss 17416192
+arclight 3 footprint 16065664

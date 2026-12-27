@@ -358,6 +358,58 @@ impl Runtime {
         cmd.stdout(output.try_clone()?).stderr(output);
         Ok(cmd)
     }
+    pub(crate) fn bootstrap(
+        &self,
+        id: &str,
+        prefix: &Path,
+        settings: Settings,
+        repair: bool,
+    ) -> Result<()> {
+        let mut boot = self.command(
+            id,
+            Settings {
+                renderer: if self.is_arm() {
+                    settings.renderer
+                } else {
+                    Renderer::Wine
+                },
+                ..settings
+            },
+            "wine64",
+        )?;
+        boot.env(
+            "WINEDLLOVERRIDES",
+            "mscoree=d;mshtml=d;winemenubuilder.exe=d",
+        )
+        .args(["wineboot", if repair { "-u" } else { "-i" }]);
+        wait(boot, 150)?;
+        wait(self.command(id, settings, "wineserver")?.tap_arg("-w"), 90)?;
+        if !prefix.join("system.reg").is_file() {
+            return fail("环境初始化失败，未找到 system.reg");
+        }
+        if self.is_arm() && !crate::arm::services_present(prefix)? {
+            return fail("ARM64 环境中的 RPC 或身份验证服务没有安装完整，请检查启动日志。");
+        }
+        // WineCX links these directories to the host by default. Keep game data
+        // inside the new prefix. Never unlink ordinary files or directories.
+        for user in steam::files(&prefix.join("drive_c/users")) {
+            for sub in [
+                "Documents",
+                "Desktop",
+                "Downloads",
+                "Pictures",
+                "Music",
+                "Videos",
+            ] {
+                let p = user.join(sub);
+                if p.is_symlink() {
+                    fs::remove_file(&p)?;
+                    fs::create_dir(&p)?;
+                }
+            }
+        }
+        Ok(())
+    }
     pub fn init(&self, id: &str, settings: Settings) -> Result<()> {
         settings.validate()?;
         self.provision()?;
@@ -369,7 +421,11 @@ impl Runtime {
             .open(self.root.join(format!("{id}.init.lock")))?;
         lock.try_lock()
             .map_err(|_| "这个环境正在初始化，请稍后再试。")?;
-        fs::create_dir_all(&prefix)?;
+        if !prefix.try_exists()? && env::var_os("ARCLIGHT_NO_PREFIX_CACHE").is_none() {
+            self.fresh_prefix(id, &prefix, settings)?;
+        } else {
+            fs::create_dir_all(&prefix)?;
+        }
         let marker = prefix.join(".arc-ready");
         let first = !marker.is_file();
         let check_services = self.is_arm() && !first;
@@ -378,49 +434,7 @@ impl Runtime {
             return fail("请先退出这个环境中的 Windows 程序，再修复 ARM64 系统服务。");
         }
         if first || repair {
-            let mut boot = self.command(
-                id,
-                Settings {
-                    renderer: if self.is_arm() {
-                        settings.renderer
-                    } else {
-                        Renderer::Wine
-                    },
-                    ..settings
-                },
-                "wine64",
-            )?;
-            boot.env(
-                "WINEDLLOVERRIDES",
-                "mscoree=d;mshtml=d;winemenubuilder.exe=d",
-            )
-            .args(["wineboot", if repair { "-u" } else { "-i" }]);
-            wait(boot, 150)?;
-            wait(self.command(id, settings, "wineserver")?.tap_arg("-w"), 90)?;
-            if !prefix.join("system.reg").is_file() {
-                return fail("环境初始化失败，未找到 system.reg");
-            }
-            if self.is_arm() && !crate::arm::services_present(&prefix)? {
-                return fail("ARM64 环境中的 RPC 或身份验证服务没有安装完整，请检查启动日志。");
-            }
-            // WineCX links these directories to the host by default. Keep game data
-            // inside the new prefix. Never unlink ordinary files or directories.
-            for user in steam::files(&prefix.join("drive_c/users")) {
-                for sub in [
-                    "Documents",
-                    "Desktop",
-                    "Downloads",
-                    "Pictures",
-                    "Music",
-                    "Videos",
-                ] {
-                    let p = user.join(sub);
-                    if p.is_symlink() {
-                        fs::remove_file(&p)?;
-                        fs::create_dir(&p)?;
-                    }
-                }
-            }
+            self.bootstrap(id, &prefix, settings, repair)?;
         }
         if first || repair || (check_services && fs::read(&marker)? != b"arm-995-1") {
             atomic_file(&marker, if self.is_arm() { b"arm-995-1" } else { b"1" })?;
@@ -451,7 +465,7 @@ impl Runtime {
         self.deploy_pe(&prefix, activity)?;
         self.deploy(&prefix, settings.renderer, activity)
     }
-    fn display(&self, id: &str, prefix: &Path, settings: Settings) -> Result<()> {
+    pub(crate) fn display(&self, id: &str, prefix: &Path, settings: Settings) -> Result<()> {
         let dpi = settings.dpi;
         let marker = prefix.join(".arc-display");
         let key = dpi.to_string();

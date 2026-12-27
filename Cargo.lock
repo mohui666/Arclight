@@ -10,26 +10,26 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
 name = "arc-loader"
-version = "0.3.0"
+version = "0.3.1"
 
 [[package]]
 name = "arc-mac"
-version = "0.3.0"
+version = "0.3.1"
 
 [[package]]
 name = "arc-ntdll"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "arc-sync",
 ]
 
 [[package]]
 name = "arc-replay"
-version = "0.3.0"
+version = "0.3.1"
 
 [[package]]
 name = "arc-server"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "arc-sync",
  "libc",
@@ -37,22 +37,22 @@ dependencies = [
 
 [[package]]
 name = "arc-sync"
-version = "0.3.0"
+version = "0.3.1"
 
 [[package]]
 name = "arc-window"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "windows-sys 0.61.2",
 ]
 
 [[package]]
 name = "arc-xinput"
-version = "0.3.0"
+version = "0.3.1"
 
 [[package]]
 name = "arclight"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "base64 0.22.1",
  "libc",
