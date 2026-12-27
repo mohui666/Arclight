@@ -1,0 +1,88 @@
+--- thread.c
++++ thread.c
+@@ -1110,46 +1110,49 @@
+     return ret;
+ }
+ 
+-/* check if the thread waiting condition is satisfied */
+-static int check_wait( struct thread *thread )
++/* Rust selects a completion. Object-specific callbacks retain their Wine ABI. */
++struct arc_wait_request
+ {
+-    int i;
+-    struct thread_wait *wait = thread->wait;
+-    struct wait_queue_entry *entry;
+-
+-    assert( wait );
++    unsigned int state, flags, count;
++    abstime_t deadline;
++    unsigned long long wall, monotonic;
++};
++_Static_assert( SELECT_ALERTABLE == 1 && SELECT_INTERRUPTIBLE == 2 && SELECT_COOPERATIVE_SUSPEND == 4,
++                "Wine wait flag ABI" );
++_Static_assert( offsetof(struct arc_wait_request,deadline) == 16 && sizeof(struct arc_wait_request) == 40,
++                "Wine wait request ABI" );
+ 
+-    if ((wait->flags & SELECT_INTERRUPTIBLE) && !list_empty( &thread->system_apc ))
+-        return STATUS_KERNEL_APC;
++extern int arc_wait_check( const struct arc_wait_request *, void *, int (*)(void *,unsigned int) );
+ 
+-    if ((wait->flags & SELECT_COOPERATIVE_SUSPEND) && thread->context)
+-    {
+-        thread->context->cooperative = 1;
+-        return STATUS_THREAD_WAS_SUSPENDED;
+-    }
++static int arc_wait_ready( void *context, unsigned int index )
++{
++    struct thread_wait *wait = context;
++    struct wait_queue_entry *entry = wait->queues + index;
++    return object_sync_signaled( entry->obj, entry );
++}
+ 
+-    /* Suspended threads may not acquire locks, but they can run system APCs */
+-    if (is_thread_suspended( thread )) return -1;
+-
+-    if (wait->select == SELECT_WAIT_ALL)
+-    {
+-        int not_ok = 0;
+-        /* Note: we must check them all anyway, as some objects may
+-         * want to do something when signaled, even if others are not */
+-        for (i = 0, entry = wait->queues; i < wait->count; i++, entry++)
+-            not_ok |= !object_sync_signaled( entry->obj, entry );
+-        if (!not_ok) return STATUS_WAIT_0;
+-    }
+-    else
+-    {
+-        for (i = 0, entry = wait->queues; i < wait->count; i++, entry++)
+-            if (object_sync_signaled( entry->obj, entry )) return i;
+-    }
+-
+-    if ((wait->flags & SELECT_ALERTABLE) && !list_empty(&thread->user_apc)) return STATUS_USER_APC;
+-    if (wait->when >= 0 && wait->when <= current_time) return STATUS_TIMEOUT;
+-    if (wait->when < 0 && -wait->when <= monotonic_time) return STATUS_TIMEOUT;
+-    return -1;
++static int check_wait( struct thread *thread )
++{
++    struct thread_wait *wait = thread->wait;
++    struct arc_wait_request input = {0};
++    int result;
++    assert( wait );
++    if (!list_empty( &thread->system_apc )) input.state |= 1;
++    if (!list_empty( &thread->user_apc )) input.state |= 2;
++    if (is_thread_suspended( thread )) input.state |= 4;
++    if (thread->context) input.state |= 8;
++    if (wait->select == SELECT_WAIT_ALL) input.state |= 16;
++    input.flags = wait->flags;
++    input.count = wait->count;
++    input.deadline = wait->when;
++    input.wall = current_time;
++    input.monotonic = monotonic_time;
++    result = arc_wait_check( &input, wait, arc_wait_ready );
++    if (result == STATUS_THREAD_WAS_SUSPENDED) thread->context->cooperative = 1;
++    if ((result == -1 || result == STATUS_TIMEOUT) &&
++        (wait->flags & SELECT_ALERTABLE) && !list_empty( &thread->user_apc ))
++        return STATUS_USER_APC;
++    return result;
+ }
+ 
+ /* send the wakeup signal to a thread */

@@ -1,0 +1,637 @@
+--- a/msync.c
++++ b/msync.c
+@@ -122,6 +122,7 @@
+ #define MSYNC_REGISTER_SLEEP_NS 1000000
+ 
+ static int msync_register_spins = MSYNC_REGISTER_SPINS;
++static unsigned int arc_poll_ns = 4500;
+ 
+ /*
+  * Faster to directly do the syscall and inline everything, taken and slightly adapted
+@@ -474,8 +475,8 @@
+ }
+ 
+ static const mach_vm_size_t shm_tid_size = 64 * 1024 * 1024; /* 64 MB to index 24 bit tids */
+-static void **shm_addrs;
+-static int shm_addrs_size;  /* length of the allocated shm_addrs array */
++extern void *arc_get_page(unsigned int);
++extern void *arc_publish_page(unsigned int, void *);
+ static long pagesize;
+ 
+ typedef struct
+@@ -559,52 +560,32 @@
+ 
+ static os_unfair_lock shm_addrs_lock = OS_UNFAIR_LOCK_INIT;
+ 
+-static void *get_shm_slow( unsigned int idx )
++static void *get_shm_slow( unsigned int entry )
+ {
+-    int entry  = (idx * 16) / pagesize;
+-    int offset = (idx * 16) % pagesize;
+-    void *ret;
+-
++    void *page;
+     os_unfair_lock_lock( &shm_addrs_lock );
+-
+-    if (entry >= shm_addrs_size)
+-    {
+-        int new_size = max(shm_addrs_size * 2, entry + 1);
+-
+-        if (!(shm_addrs = realloc( shm_addrs, new_size * sizeof(shm_addrs[0]) )))
+-            ERR("Failed to grow shm_addrs array to size %d.\n", shm_addrs_size);
+-        memset( shm_addrs + shm_addrs_size, 0, (new_size - shm_addrs_size) * sizeof(shm_addrs[0]) );
+-        shm_addrs_size = new_size;
+-    }
+-
+-    if (!shm_addrs[entry])
++    if (!(page = arc_get_page( entry )))
+     {
+         void *addr = request_shm_from_server( entry, 0 );
+-        if (!addr)
+-            ERR("Failed to map page %d (offset %#lx).\n", entry, entry * pagesize);
+-
+-        TRACE("Mapping page %d at %p.\n", entry, addr);
+-
+-        if (__sync_val_compare_and_swap( &shm_addrs[entry], 0, addr ))
+-            mach_vm_deallocate( mach_task_self(), (mach_vm_address_t)addr, pagesize ); /* someone beat us to it */
++        if (!addr || !(page = arc_publish_page( entry, addr )))
++        {
++            os_unfair_lock_unlock( &shm_addrs_lock );
++            ERR("Failed to map MSync page %u.\n", entry);
++            exit(1);
++        }
++        if (page != addr) mach_vm_deallocate( mach_task_self(), (mach_vm_address_t)addr, pagesize );
+     }
+-
+-    ret = (void *)((unsigned long)shm_addrs[entry] + offset);
+-
+     os_unfair_lock_unlock( &shm_addrs_lock );
+-
+-    return ret;
++    return page;
+ }
+ 
+ static inline void *get_shm( const unsigned int idx )
+ {
+-    int entry = idx >> (vm_kernel_page_shift - 4);
+-    int offset = (idx << 4) & vm_kernel_page_mask;
+-
+-    if (entry >= shm_addrs_size || !shm_addrs[entry])
+-        return get_shm_slow( idx );
+-
+-    return (void *)((unsigned long)shm_addrs[entry] + offset);
++    unsigned int entry = idx >> (vm_kernel_page_shift - 4);
++    unsigned int offset = (idx << 4) & vm_kernel_page_mask;
++    void *page = arc_get_page( entry );
++    if (!page) page = get_shm_slow( entry );
++    return (char *)page + offset;
+ }
+ 
+ void msync_close( int obj )
+@@ -664,6 +645,12 @@
+ 
+     pagesize = (long)vm_kernel_page_size;
+ 
++    if (getenv("ARCLIGHT_POLL_NS"))
++    {
++        unsigned long ns = strtoul( getenv("ARCLIGHT_POLL_NS"), NULL, 10 );
++        if (ns <= 12000) arc_poll_ns = ns;
++    }
++
+     if (getenv("WINEMSYNC_SPINS"))
+     {
+         int spins = atoi( getenv("WINEMSYNC_SPINS") );
+@@ -671,9 +658,6 @@
+         if (spins >= 0) msync_register_spins = spins;
+     }
+ 
+-    shm_addrs = calloc( 128, sizeof(shm_addrs[0]) );
+-    shm_addrs_size = 128;
+-
+     /* Bootstrap mach wineserver communication */
+ 
+     mach_msg2_trap = (mach_msg2_trap_ptr_t)dlsym( dlhandle, "mach_msg2_trap" );
+@@ -739,128 +723,74 @@
+                MACH_PORT_NULL, MACH_MSG_TIMEOUT_NONE, 0 );
+ }
+ 
+-NTSTATUS msync_release_semaphore_obj( int obj, ULONG count, ULONG *prev_count )
++#include "client_sync.h"
++
++static struct arc_update update_slot( int obj, enum arc_sync_op op, unsigned int value )
+ {
+-    struct semaphore *semaphore = get_shm( obj );
+-    ULONG current;
++    void *slot = get_shm( obj );
++    struct arc_update change = arc_client_update( slot, op, value );
++    if (change.wake) signal_all( slot, obj );
++    return change;
++}
+ 
+-    do
+-    {
+-        current = semaphore->count;
+-        if (count + current > semaphore->max)
+-            return STATUS_SEMAPHORE_LIMIT_EXCEEDED;
+-
+-    } while (__sync_val_compare_and_swap( &semaphore->count, current, count + current ) != current);
+-
+-    if (prev_count) *prev_count = current;
+-
+-    signal_all( (void *)semaphore, obj );
+-    return STATUS_SUCCESS;
++NTSTATUS msync_release_semaphore_obj( int obj, ULONG count, ULONG *prev_count )
++{
++    struct arc_update change = update_slot( obj, ARC_POST, count );
++    if (!change.status && prev_count) *prev_count = change.previous;
++    return change.status;
+ }
+ 
+ NTSTATUS msync_query_semaphore_obj( int obj, SEMAPHORE_BASIC_INFORMATION *info )
+ {
+-    struct semaphore *semaphore = get_shm( obj );
+-
+-    info->CurrentCount = semaphore->count;
+-    info->MaximumCount = semaphore->max;
+-
++    struct arc_snapshot s = arc_client_snapshot( get_shm( obj ) );
++    info->CurrentCount = s.low;
++    info->MaximumCount = s.high;
+     return STATUS_SUCCESS;
+ }
+ 
+ NTSTATUS msync_set_event_obj( int obj, LONG *prev_state )
+ {
+-    struct event *event = get_shm( obj );
+-    LONG current;
+-
+-    /* Read before the exchange. Setting an event that is already set changes
+-     * nothing and wakes nobody, but the exchange still takes the line
+-     * exclusive, and a thread that signals in a loop then holds it against
+-     * every waiter trying to take the event. */
+-    if (__atomic_load_n( &event->signaled, __ATOMIC_ACQUIRE ))
+-    {
+-        if (prev_state) *prev_state = 1;
+-        return STATUS_SUCCESS;
+-    }
+-
+-    if (!(current = __atomic_exchange_n( &event->signaled, 1, __ATOMIC_SEQ_CST )))
+-        signal_all( (void *)event, obj );
+-
+-    if (prev_state) *prev_state = current;
+-
+-    return STATUS_SUCCESS;
++    struct arc_update change = update_slot( obj, ARC_SET, 0 );
++    if (prev_state) *prev_state = change.previous;
++    return change.status;
+ }
+ 
+ NTSTATUS msync_reset_event_obj( int obj, LONG *prev_state )
+ {
+-    struct event *event = get_shm( obj );
+-    LONG current;
+-
+-    current = __atomic_exchange_n( &event->signaled, 0, __ATOMIC_SEQ_CST );
+-
+-    if (prev_state) *prev_state = current;
+-
+-    return STATUS_SUCCESS;
++    struct arc_update change = update_slot( obj, ARC_RESET, 0 );
++    if (prev_state) *prev_state = change.previous;
++    return change.status;
+ }
+ 
+ NTSTATUS msync_pulse_event_obj( int obj, LONG *prev_state )
+ {
+-    struct event *event = get_shm( obj );
+-    LONG current;
+-
+-    /* This isn't really correct; an application could miss the write.
+-     * Unfortunately we can't really do much better. Fortunately this is rarely
+-     * used (and publicly deprecated). */
+-    if (!(current = __atomic_exchange_n( &event->signaled, 1, __ATOMIC_SEQ_CST )))
+-        signal_all( (void *)event, obj );
+-
+-    /* Try to give other threads a chance to wake up. Hopefully erring on this
+-     * side is the better thing to do... */
++    NTSTATUS status = msync_set_event_obj( obj, prev_state );
++    if (status) return status;
+     sched_yield();
+-
+-    __atomic_store_n( &event->signaled, 0, __ATOMIC_SEQ_CST );
+-
+-    if (prev_state) *prev_state = current;
+-
+-    return STATUS_SUCCESS;
++    return msync_reset_event_obj( obj, NULL );
+ }
+ 
+ NTSTATUS msync_query_event_obj( int obj, EVENT_BASIC_INFORMATION *info )
+ {
+-    struct event *event = get_shm( obj );
+-
+-    info->EventState = event->signaled;
+-    info->EventType = (event->msync_type == MSYNC_AUTO_EVENT ? SynchronizationEvent : NotificationEvent);
+-
++    struct arc_snapshot s = arc_client_snapshot( get_shm( obj ) );
++    info->EventState = s.low;
++    info->EventType = s.kind == MSYNC_AUTO_EVENT ? SynchronizationEvent : NotificationEvent;
+     return STATUS_SUCCESS;
+ }
+ 
+ NTSTATUS msync_release_mutex_obj( int obj, LONG *prev_count )
+ {
+-    struct mutex *mutex = get_shm( obj );
+-
+-    if (mutex->tid != GetCurrentThreadId())
+-        return STATUS_MUTANT_NOT_OWNED;
+-
+-    if (prev_count) *prev_count = mutex->count;
+-
+-    if (!--mutex->count)
+-    {
+-        __atomic_store_n( &mutex->tid, 0, __ATOMIC_SEQ_CST );
+-        signal_all( (void *)mutex, obj );
+-    }
+-
+-    return STATUS_SUCCESS;
++    struct arc_update change = update_slot( obj, ARC_RELEASE, GetCurrentThreadId() );
++    if (!change.status && prev_count) *prev_count = change.previous;
++    return change.status;
+ }
+ 
+ NTSTATUS msync_query_mutex_obj( int obj, MUTANT_BASIC_INFORMATION *info )
+ {
+-    struct mutex *mutex = get_shm( obj );
+-
+-    info->CurrentCount = 1 - mutex->count;
+-    info->OwnedByCaller = (mutex->tid == GetCurrentThreadId());
+-    info->AbandonedState = (mutex->tid == ~0);
+-
++    struct arc_snapshot s = arc_client_snapshot( get_shm( obj ) );
++    info->CurrentCount = 1 - s.high;
++    info->OwnedByCaller = s.low == GetCurrentThreadId();
++    info->AbandonedState = s.low == ~0u;
+     return STATUS_SUCCESS;
+ }
+ 
+@@ -895,9 +825,11 @@
+     int *alert_obj_shm = NULL;
+     LARGE_INTEGER now;
+     int single_wait = 0;
++    unsigned int poll_ns = arc_poll_ns;
+     ULONGLONG end;
+     int i, ret;
+ 
++    if (count > MAXIMUM_WAIT_OBJECTS) return STATUS_INVALID_PARAMETER;
+     current_tid = GetCurrentThreadId();
+ 
+     if (alert_obj)
+@@ -910,312 +842,56 @@
+         if (count == 1) single_wait = 1;
+     }
+ 
+-    NtQuerySystemTime( &now );
+     if (timeout)
+     {
+         if (timeout->QuadPart == TIMEOUT_INFINITE)
+             timeout = NULL;
+-        else if (timeout->QuadPart > 0)
++        else if (timeout->QuadPart >= 0)
++        {
+             end = timeout->QuadPart;
++            poll_ns = 0;
++        }
+         else
+-            end = now.QuadPart - timeout->QuadPart;
++        {
++            NtQuerySystemTime( &now );
++            end = (ULONGLONG)now.QuadPart - (ULONGLONG)timeout->QuadPart;
++            if (timeout->QuadPart > -1000) poll_ns = 0;
++        }
+     }
+ 
+     for (i = 0; i < count; i++)
+         objs_shm[i] = (struct event *)get_shm( objs[i] );
+ 
+-    if (wait_any || count <= 1)
++    for (;;)
+     {
+-        while (1)
++        struct arc_attempt step = arc_client_wait( objs_shm, count, wait_any, alert_obj_shm, current_tid, poll_ns );
++        poll_ns = 0;
++        /* A lost WaitAll race can restore signals. Notify other parked
++         * waiters only after the Rust atomics have restored the whole set. */
++        while (step.wake)
+         {
+-            /* Try to grab anything. */
+-
+-            if (alert_obj)
+-            {
+-                /* We must check this first! The server may set an event that
+-                 * we're waiting on, but we need to return STATUS_USER_APC. */
+-                if (__atomic_load_n( alert_obj_shm, __ATOMIC_SEQ_CST ))
+-                    goto userapc;
+-            }
+-
+-            for (i = 0; i < count; i++)
+-            {
+-                switch (((struct event *)objs_shm[i])->msync_type)
+-                {
+-                case MSYNC_SEMAPHORE:
+-                {
+-                    struct semaphore *semaphore = objs_shm[i];
+-                    int current, new;
+-
+-                    new = __atomic_load_n( &semaphore->count, __ATOMIC_SEQ_CST );
+-                    while ((current = new))
+-                    {
+-                        if ((new = __sync_val_compare_and_swap( &semaphore->count, current, current - 1 )) == current)
+-                            return i;
+-                    }
+-                    break;
+-                }
+-                case MSYNC_MUTEX:
+-                {
+-                    struct mutex *mutex = objs_shm[i];
+-                    int tid;
+-
+-                    if (mutex->tid == current_tid)
+-                    {
+-                        mutex->count++;
+-                        return i;
+-                    }
+-
+-                    tid = 0;
+-                    if (__atomic_compare_exchange_n(&mutex->tid, &tid, current_tid, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST))
+-                    {
+-                        mutex->count = 1;
+-                        return i;
+-                    }
+-                    else if (tid == ~0 && __atomic_compare_exchange_n(&mutex->tid, &tid, current_tid, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST))
+-                    {
+-                        mutex->count = 1;
+-                        return STATUS_ABANDONED_WAIT_0 + i;
+-                    }
+-
+-                    break;
+-                }
+-                case MSYNC_AUTO_EVENT:
+-                case MSYNC_AUTO_SERVER:
+-                {
+-                    struct event *event = objs_shm[i];
+-                    int signaled = 1;
+-
+-                    if (__atomic_compare_exchange_n(&event->signaled, &signaled, 0, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST))
+-                        return i;
+-
+-                    break;
+-                }
+-                case MSYNC_MANUAL_EVENT:
+-                case MSYNC_MANUAL_SERVER:
+-                {
+-                    struct event *event = objs_shm[i];
+-
+-                    if (__atomic_load_n(&event->signaled, __ATOMIC_SEQ_CST))
+-                        return i;
+-
+-                    break;
+-                }
+-                default:
+-                    ERR("Invalid type %#x for obj %d.\n", ((struct event *)objs_shm[i])->msync_type, objs[i]);
+-                    assert(0);
+-                }
+-            }
+-
+-            /* Looks like everything is contended, so wait. */
+-
+-            if (timeout && !timeout->QuadPart)
+-            {
+-                /* Unlike esync, we already know that we've timed out, so we
+-                 * can avoid a syscall. */
+-                return STATUS_TIMEOUT;
+-            }
+-
+-            if (alert_obj && single_wait)
+-                ret = msync_wait_single( alert_obj, alert_obj_shm, timeout ? &end : NULL, current_tid );
+-            else if (single_wait)
+-                ret = msync_wait_single( objs[0], objs_shm[0], timeout ? &end : NULL, current_tid );
+-            else
+-                ret = msync_wait_multiple( objs, objs_shm, alert_obj, alert_obj_shm, count, timeout ? &end : NULL, current_tid );
+-
+-            if (ret == STATUS_TIMEOUT) return STATUS_TIMEOUT;
+-        } /* while (1) */
++            i = __builtin_ctzll( step.wake );
++            signal_all( objs_shm[i], objs[i] );
++            step.wake &= step.wake - 1;
++        }
++        if (step.status == STATUS_USER_APC) goto userapc;
++        if (step.status != STATUS_PENDING) return step.status;
++        if (timeout && !timeout->QuadPart) return STATUS_TIMEOUT;
++        if (!wait_any && count > 1)
++        {
++            i = step.park;
++            ret = do_single_wait( objs[i], objs_shm[i], alert_obj, alert_obj_shm, timeout ? &end : NULL, current_tid );
++        }
++        else if (alert_obj && single_wait)
++            ret = msync_wait_single( alert_obj, alert_obj_shm, timeout ? &end : NULL, current_tid );
++        else if (single_wait)
++            ret = msync_wait_single( objs[0], objs_shm[0], timeout ? &end : NULL, current_tid );
++        else
++            ret = msync_wait_multiple( objs, objs_shm, alert_obj, alert_obj_shm, count, timeout ? &end : NULL, current_tid );
++        if (ret == STATUS_TIMEOUT) return STATUS_TIMEOUT;
++        if (ret == STATUS_USER_APC) goto userapc;
+     }
+-    else
+-    {
+-        /* Wait-all is a little trickier to implement correctly. Fortunately,
+-         * it's not as common.
+-         *
+-         * The idea is basically just to wait in sequence on every object in the
+-         * set. Then when we're done, try to grab them all in a tight loop. If
+-         * that fails, release any resources we've grabbed (and yes, we can
+-         * reliably do this—it's just mutexes and semaphores that we have to
+-         * put back, and in both cases we just put back 1), and if any of that
+-         * fails we start over.
+-         *
+-         * What makes this inherently bad is that we might temporarily grab a
+-         * resource incorrectly. Hopefully it'll be quick (and hey, it won't
+-         * block on wineserver) so nobody will notice. Besides, consider: if
+-         * object A becomes signaled but someone grabs it before we can grab it
+-         * and everything else, then they could just as well have grabbed it
+-         * before it became signaled. Similarly if object A was signaled and we
+-         * were blocking on object B, then B becomes available and someone grabs
+-         * A before we can, then they might have grabbed A before B became
+-         * signaled. In either case anyone who tries to wait on A or B will be
+-         * waiting for an instant while we put things back. */
+ 
+-        NTSTATUS status = STATUS_SUCCESS;
+-
+-        while (1)
+-        {
+-            BOOL abandoned;
+-
+-tryagain:
+-            abandoned = FALSE;
+-
+-            /* First step: try to wait on each object in sequence. */
+-
+-            for (i = 0; i < count; i++)
+-            {
+-                if (((struct mutex *)objs_shm[i])->msync_type == MSYNC_MUTEX)
+-                {
+-                    struct mutex *mutex = (struct mutex *)objs_shm[i];
+-
+-                    if (mutex->tid == current_tid)
+-                        continue;
+-
+-                    while (__atomic_load_n( &mutex->tid, __ATOMIC_SEQ_CST ))
+-                    {
+-                        status = do_single_wait( objs[i], objs_shm[i], alert_obj, alert_obj_shm, timeout ? &end : NULL, current_tid );
+-                        if (status != STATUS_PENDING)
+-                            break;
+-                    }
+-                }
+-                else
+-                {
+-                    /* this works for semaphores too */
+-                    struct event *event = (struct event *)objs_shm[i];
+-
+-                    while (!__atomic_load_n( &event->signaled, __ATOMIC_SEQ_CST ))
+-                    {
+-                        status = do_single_wait( objs[i], objs_shm[i], alert_obj, alert_obj_shm, timeout ? &end : NULL, current_tid );
+-                        if (status != STATUS_PENDING)
+-                            break;
+-                    }
+-                }
+-
+-                if (status == STATUS_TIMEOUT) return STATUS_TIMEOUT;
+-                if (status == STATUS_USER_APC) goto userapc;
+-            }
+-
+-            /* If we got here and we haven't timed out, that means all of the
+-             * handles were signaled. Check to make sure they still are. */
+-            for (i = 0; i < count; i++)
+-            {
+-
+-                if (((struct mutex *)objs_shm[i])->msync_type == MSYNC_MUTEX)
+-                {
+-                    struct mutex *mutex = (struct mutex *)objs_shm[i];
+-                    int tid = __atomic_load_n( &mutex->tid, __ATOMIC_SEQ_CST );
+-
+-                    if (tid && tid != ~0 && tid != current_tid)
+-                        goto tryagain;
+-                }
+-                else
+-                {
+-                    struct event *event = (struct event *)objs_shm[i];
+-
+-                    if (!__atomic_load_n( &event->signaled, __ATOMIC_SEQ_CST ))
+-                        goto tryagain;
+-                }
+-            }
+-
+-            /* Yep, still signaled. Now quick, grab everything. */
+-            for (i = 0; i < count; i++)
+-            {
+-                switch (((struct event *)objs_shm[i])->msync_type)
+-                {
+-                case MSYNC_MUTEX:
+-                {
+-                    struct mutex *mutex = (struct mutex *)objs_shm[i];
+-                    int tid = __atomic_load_n( &mutex->tid, __ATOMIC_SEQ_CST );
+-                    if (tid == current_tid)
+-                        break;
+-                    if (tid && tid != ~0)
+-                        goto tooslow;
+-                    if (__sync_val_compare_and_swap( &mutex->tid, tid, current_tid ) != tid)
+-                        goto tooslow;
+-                    if (tid == ~0)
+-                        abandoned = TRUE;
+-                    break;
+-                }
+-                case MSYNC_SEMAPHORE:
+-                {
+-                    struct semaphore *semaphore = (struct semaphore *)objs_shm[i];
+-                    int current, new;
+-
+-                    new = __atomic_load_n( &semaphore->count, __ATOMIC_SEQ_CST );
+-                    while ((current = new))
+-                    {
+-                        if ((new = __sync_val_compare_and_swap( &semaphore->count, current, current - 1 )) == current)
+-                            break;
+-                    }
+-                    if (!current)
+-                        goto tooslow;
+-                    break;
+-                }
+-                case MSYNC_AUTO_EVENT:
+-                case MSYNC_AUTO_SERVER:
+-                {
+-                    struct event *event = (struct event *)objs_shm[i];
+-                    if (!__sync_val_compare_and_swap( &event->signaled, 1, 0 ))
+-                        goto tooslow;
+-                    break;
+-                }
+-                default:
+-                    /* If a manual-reset event changed between there and
+-                     * here, it's shouldn't be a problem. */
+-                    break;
+-                }
+-            }
+-
+-            /* If we got here, we successfully waited on every object.
+-             * Make sure to let ourselves know that we grabbed the mutexes. */
+-            for (i = 0; i < count; i++)
+-            {
+-                if (((struct mutex *)objs_shm[i])->msync_type == MSYNC_MUTEX)
+-                {
+-                    struct mutex *mutex = (struct mutex *)objs_shm[i];
+-                    mutex->count++;
+-                }
+-            }
+-
+-            if (abandoned) return STATUS_ABANDONED;
+-
+-            return STATUS_SUCCESS;
+-
+-tooslow:
+-            for (--i; i >= 0; i--)
+-            {
+-                switch (((struct event *)objs_shm[i])->msync_type)
+-                {
+-                case MSYNC_MUTEX:
+-                {
+-                    struct mutex *mutex = (struct mutex *)objs_shm[i];
+-                    /* HACK: This won't do the right thing with abandoned
+-                     * mutexes, but fixing it is probably more trouble than
+-                     * it's worth. */
+-                    __atomic_store_n( &mutex->tid, 0, __ATOMIC_SEQ_CST );
+-                    break;
+-                }
+-                case MSYNC_SEMAPHORE:
+-                {
+-                    struct semaphore *semaphore = (struct semaphore *)objs_shm[i];
+-                    __sync_fetch_and_add( &semaphore->count, 1 );
+-                    break;
+-                }
+-                case MSYNC_AUTO_EVENT:
+-                case MSYNC_AUTO_SERVER:
+-                {
+-                    struct event *event = (struct event *)objs_shm[i];
+-                    __atomic_store_n( &event->signaled, 1, __ATOMIC_SEQ_CST );
+-                    break;
+-                }
+-                default:
+-                    /* doesn't need to be put back */
+-                    break;
+-                }
+-            }
+-        } /* while (1) */
+-    } /* else (wait-all) */
+-
+-    assert(0);  /* shouldn't reach here... */
+-
+ userapc:
+     /* We have to make a server call anyway to get the APC to execute, so just
+      * delegate down to server_wait(). */

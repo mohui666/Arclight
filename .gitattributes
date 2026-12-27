@@ -1,0 +1,6 @@
+* text=auto
+*.patch -text -whitespace
+*.sh text eol=lf
+*.rs text eol=lf
+LICENSE -whitespace
+engine/*LICENSE* -whitespace

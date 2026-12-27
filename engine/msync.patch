@@ -1,0 +1,381 @@
+--- a/server/msync.c
++++ b/server/msync.c
+@@ -144,119 +144,11 @@
+ 
+ static mach_port_name_t receive_port;
+ 
+-struct tid_node
+-{
+-    struct tid_node *next;
+-    int tid;
+-};
++#include "arc_msync.h"
+ 
+-#define MAX_POOL_NODES 0x80000
+-
+-struct node_memory_pool
+-{
+-    struct tid_node *nodes;
+-    struct tid_node **free_nodes;
+-    unsigned int count;
+-};
+-
+-static struct node_memory_pool *pool;
+-
+-static void pool_init(void)
+-{
+-    unsigned int i;
+-    pool = malloc( sizeof(struct node_memory_pool) );
+-    pool->nodes = malloc( MAX_POOL_NODES * sizeof(struct tid_node) );
+-    pool->free_nodes = malloc( MAX_POOL_NODES * sizeof(struct tid_node *) );
+-    pool->count = MAX_POOL_NODES;
+-
+-    for (i = 0; i < MAX_POOL_NODES; i++)
+-        pool->free_nodes[i] = &pool->nodes[i];
+-}
+-
+-static inline struct tid_node *pool_alloc(void)
+-{
+-    if (pool->count == 0)
+-    {
+-        fprintf( stderr, "msync: warn: node memory pool exhausted\n" );
+-        return malloc( sizeof(struct tid_node) );
+-    }
+-    return pool->free_nodes[--pool->count];
+-}
+-
+-static inline void pool_free( struct tid_node *node )
+-{
+-    if (node < pool->nodes || node >= pool->nodes + MAX_POOL_NODES)
+-    {
+-        free(node);
+-        return;
+-    }
+-    pool->free_nodes[pool->count++] = node;
+-}
+-
+-struct tid_list
+-{
+-    struct tid_node *head;
+-};
+-
+-static struct tid_list *tid_map;
+-static size_t tid_map_size;
+ static int *shm_tid_map;
+ static const mach_vm_size_t shm_tid_size = 64 * 1024 * 1024; /* 64 MB to index 24 bit tids */
+ 
+-/* This function should only be called from get_tid_list() */
+-static void grow_tid_map( unsigned int shm_idx )
+-{
+-    size_t new_size = max(tid_map_size ? tid_map_size * 2 : 256, shm_idx + 1);
+-    struct tid_list *new_tid_map;
+-
+-    new_tid_map = realloc( tid_map, new_size * sizeof(struct tid_list) );
+-    assert( new_tid_map );
+-    memset( new_tid_map + tid_map_size, 0, (new_size - tid_map_size) * sizeof(struct tid_list) );
+-    tid_map = new_tid_map;
+-    tid_map_size = new_size;
+-}
+-
+-/* This function is not thread-safe and should only be called from the message thread! */
+-static inline struct tid_list *get_tid_list( unsigned int shm_idx )
+-{
+-    if( shm_idx >= tid_map_size ) grow_tid_map( shm_idx );
+-    return tid_map + shm_idx;
+-}
+-
+-static inline void add_tid( unsigned int shm_idx, int tid )
+-{
+-    struct tid_node *new_node;
+-    struct tid_list *list = get_tid_list( shm_idx );
+-
+-    new_node = pool_alloc();
+-    new_node->tid = tid;
+-
+-    new_node->next = list->head;
+-    list->head = new_node;
+-}
+-
+-static inline void remove_tid( unsigned int shm_idx, int tid )
+-{
+-    struct tid_node *current, *prev = NULL;
+-    struct tid_list *list = get_tid_list( shm_idx );
+-
+-    current = list->head;
+-    while (current != NULL)
+-    {
+-        if (current->tid == tid)
+-        {
+-            if (prev == NULL)
+-                list->head = current->next;
+-            else
+-                prev->next = current->next;
+-            pool_free(current);
+-            break;
+-        }
+-        prev = current;
+-        current = current->next;
+-    }
+-}
+-
+ static long pagesize;
+ static void *get_shm( unsigned int idx );
+ 
+@@ -281,9 +173,6 @@
+     mach_msg_port_descriptor_t descriptor;
+ } mach_map_message_reply_t;
+ 
+-static void **shm_addrs;
+-static int shm_addrs_size;  /* length of the allocated shm_addrs array */
+-
+ static void send_shm_to_client( mach_map_message_t *message )
+ {
+     static mach_map_message_reply_t reply;
+@@ -298,9 +187,8 @@
+         offset = (memory_object_offset_t)shm_tid_map;
+         entry_size = shm_tid_size;
+     }
+-    else if (message->entry < shm_addrs_size)
++    else if (message->entry >= 0 && (offset = (memory_object_offset_t)arc_get_page( message->entry )))
+     {
+-        offset = (memory_object_offset_t)shm_addrs[message->entry];
+         entry_size = pagesize;
+     }
+     else
+@@ -331,12 +219,12 @@
+     mach_port_deallocate( mach_task_self(), entry_port );
+ }
+ 
+-static inline void unregister_wait( mach_register_message_t *message, unsigned int tid, unsigned int count )
++static inline void unregister_wait( struct arc_waiters *waiters, mach_register_message_t *message, unsigned int tid, unsigned int count )
+ {
+     int i;
+ 
+     for (i = 0; i < count; i++)
+-        remove_tid( message->shm_idx[i], tid );
++        arc_waiter_cancel( waiters, message->shm_idx[i] & 0x0fffffff, tid );
+ }
+ 
+ static inline void wake_tid( int tid )
+@@ -347,21 +235,10 @@
+     __ulock_wake( UL_COMPARE_AND_WAIT_SHARED, (void *)shm, 0 );
+ }
+ 
+-static inline void signal_all_internal( unsigned int shm_idx )
++static inline void signal_all_internal( struct arc_waiters *waiters, unsigned int index )
+ {
+-    struct tid_node *current, *temp;
+-    struct tid_list *list = get_tid_list( shm_idx );
+-
+-    current = list->head;
+-    list->head = NULL;
+-
+-    while (current)
+-    {
+-        wake_tid( current->tid );
+-        temp = current;
+-        current = current->next;
+-        pool_free(temp);
+-    }
++    unsigned int tid;
++    while ((tid = arc_waiter_wake( waiters, index ))) wake_tid( tid );
+ }
+ 
+ /* shm layout for msync objects. */
+@@ -375,6 +252,9 @@
+     short single_waiters;     /* threads parked on this object's own word */
+ };
+ 
++_Static_assert(sizeof(struct msync_shm) == 16 && offsetof(struct msync_shm,msync_type) == 8,
++               "MSync slot ABI");
++
+ static unsigned int last_allocated_idx = 1;
+ static unsigned int last_destroyed_idx = UINT32_MAX;
+ 
+@@ -391,7 +271,12 @@
+ 
+     refcount = __atomic_sub_fetch( &obj->refcount, 1, __ATOMIC_SEQ_CST );
+ 
+-    if (!refcount) last_destroyed_idx = shm_idx;
++    if (!refcount)
++    {
++        unsigned int old = __atomic_load_n( &last_destroyed_idx, __ATOMIC_RELAXED );
++        while (shm_idx < old && !__atomic_compare_exchange_n( &last_destroyed_idx, &old, shm_idx, 0,
++                                                               __ATOMIC_RELEASE, __ATOMIC_RELAXED )) {}
++    }
+ }
+ 
+ /*
+@@ -468,8 +353,8 @@
+ 
+ static void *mach_message_pump( void *args )
+ {
+-    int i, val;
+-    unsigned int tid, count, is_mutex;
++    struct arc_waiters *waiters = args;
++    unsigned int i, tid, count;
+     struct msync_shm *obj;
+     mach_msg_return_t mr;
+     mach_register_message_t receive_message = { 0 };
+@@ -508,7 +393,7 @@
+             if (check_bit( 28, (unsigned int *)&receive_message.header.msgh_id ))
+                 destroy_all_internal( receive_message.header.msgh_id );
+             else
+-                signal_all_internal( receive_message.header.msgh_id );
++                signal_all_internal( waiters, receive_message.header.msgh_id );
+             continue;
+         }
+ 
+@@ -516,23 +401,24 @@
+          * Finally server_register_wait and server_unregister_wait
+          */
+         decode_msgh_id( receive_message.header.msgh_id, &tid, &count );
++        if (!tid || !count || count > MAXIMUM_WAIT_OBJECTS + 1 ||
++            receive_message.header.msgh_size != sizeof(mach_msg_header_t) + count * sizeof(unsigned int))
++            continue;
++        if (check_bit( 29, receive_message.shm_idx ))
++        {
++            unregister_wait( waiters, &receive_message, tid, count );
++            continue;
++        }
+         for (i = 0; i < count; i++)
+         {
+-            if (i == 0 && check_bit( 29, receive_message.shm_idx + i ))
+-            {
+-                unregister_wait( &receive_message, tid, count );
+-                break;
+-            }
+-            is_mutex = check_bit( 28, receive_message.shm_idx + i );
+-            obj = get_shm( receive_message.shm_idx[i] );
+-            val = __atomic_load_n( &obj->low, __ATOMIC_SEQ_CST );
+-            if ((is_mutex && (val == 0 || val == ~0 || val == tid)) || (!is_mutex && val != 0))
++            receive_message.shm_idx[i] &= 0x0fffffff;
++            obj = get_shm( receive_message.shm_idx[i] );
++            if (!arc_waiter_park( waiters, receive_message.shm_idx[i], tid, obj ))
+             {
+-                if (i > 0) unregister_wait( &receive_message, tid, i );
++                if (i > 0) unregister_wait( waiters, &receive_message, tid, i );
+                 wake_tid( tid );
+                 break;
+             }
+-            add_tid( receive_message.shm_idx[i], tid );
+             if (i == count - 1)
+             {
+                 /* The client can stop spinning and safely start waiting now.
+@@ -602,9 +488,6 @@
+ 
+     pagesize = (long)vm_kernel_page_size;
+ 
+-    shm_addrs = calloc( 128, sizeof(shm_addrs[0]) );
+-    shm_addrs_size = 128;
+-
+     kr = mach_vm_map( mach_task_self(), (mach_vm_address_t *)&shm_tid_map, shm_tid_size, 0, VM_FLAGS_ANYWHERE,
+                       MACH_PORT_NULL, 0, FALSE, VM_PROT_DEFAULT, VM_PROT_DEFAULT, VM_INHERIT_SHARE );
+ 
+@@ -621,6 +504,7 @@
+     mach_port_t bootstrap_port;
+     mach_port_limits_t limits;
+     void *dlhandle = dlopen( NULL, RTLD_NOW );
++    struct arc_waiters *waiters;
+     pthread_t message_thread;
+     char message_port_name[28];
+ 
+@@ -667,9 +551,9 @@
+ 
+     MACH_CHECK_ERROR(bootstrap_register2(bootstrap_port, message_port_name, receive_port, 0), "bootstrap_register2");
+ 
+-    pool_init();
++    if (!(waiters = arc_waiters_create())) fatal_error( "cannot allocate MSync wait registry\n" );
+ 
+-    if (pthread_create( &message_thread, NULL, mach_message_pump, NULL ))
++    if (pthread_create( &message_thread, NULL, mach_message_pump, waiters ))
+     {
+         perror("pthread_create");
+         fatal_error( "could not create mach message pump thread\n" );
+@@ -700,20 +584,9 @@
+ {
+     int entry  = (idx * 16) / pagesize;
+     int offset = (idx * 16) % pagesize;
+-
+-    if (entry >= shm_addrs_size)
+-    {
+-        int new_size = max(shm_addrs_size * 2, entry + 1);
+-
+-        if (!(shm_addrs = realloc( shm_addrs, new_size * sizeof(shm_addrs[0]) )))
+-            fprintf( stderr, "msync: couldn't expand shm_addrs array to size %d\n", entry + 1 );
+-
+-        memset( shm_addrs + shm_addrs_size, 0, (new_size - shm_addrs_size) * sizeof(shm_addrs[0]) );
+-
+-        shm_addrs_size = new_size;
+-    }
+ 
+-    if (!shm_addrs[entry])
++    void *page = arc_get_page( entry );
++    if (!page)
+     {
+         kern_return_t kr;
+         mach_vm_address_t address;
+@@ -726,11 +599,11 @@
+         if (debug_level)
+             fprintf( stderr, "msync: Mapping page %d at %llu.\n", entry, address );
+ 
+-        if (__sync_val_compare_and_swap( &shm_addrs[entry], 0, (void *)address ))
+-            mach_vm_deallocate( mach_task_self(), address, pagesize ); /* someone beat us to it */
++        page = arc_publish_page( entry, (void *)address );
++        if (page != (void *)address) mach_vm_deallocate( mach_task_self(), address, pagesize );
++        if (!page) fatal_error( "unsupported MSync page index\n" );
+     }
+-
+-    return (void *)((unsigned long)shm_addrs[entry] + offset);
++    return (char *)page + offset;
+ }
+ 
+ static unsigned int msync_alloc_shm( int low, int high, enum msync_type type )
+@@ -738,7 +611,8 @@
+     unsigned int shm_idx;
+     struct msync_shm *shm;
+ 
+-    shm_idx = min( last_destroyed_idx, last_allocated_idx + 1 );
++    unsigned int recycled = __atomic_exchange_n( &last_destroyed_idx, UINT32_MAX, __ATOMIC_ACQUIRE );
++    shm_idx = min( recycled, last_allocated_idx + 1 );
+ 
+     for(;;)
+     {
+@@ -787,11 +661,13 @@
+     short single_waiters;     /* threads parked on this object's own word */
+ };
+ 
++const void *arc_msync_slot( unsigned int idx ) { return get_shm( idx ); }
++
+ void msync_set_event( struct msync *msync )
+ {
+     struct msync_event *event = get_shm( msync->shm_idx );
+ 
+-    if (!__atomic_exchange_n( &event->signaled, 1, __ATOMIC_SEQ_CST ))
++    if (!arc_server_event( event, 1 ))
+         signal_all( msync->shm_idx, (int *)event );
+ }
+ 
+@@ -799,7 +675,7 @@
+ {
+     struct msync_event *event = get_shm( msync->shm_idx );
+ 
+-    __atomic_store_n( &event->signaled, 0, __ATOMIC_SEQ_CST );
++    arc_server_event( event, 0 );
+ }
+ 
+ struct mutex
+@@ -820,12 +696,10 @@
+     {
+         struct mutex *mutex = get_shm( msync->shm_idx );
+ 
+-        if (mutex->tid == tid)
++        if (arc_server_abandon( mutex, tid ))
+         {
+             if (debug_level)
+                 fprintf( stderr, "msync_abandon_mutexes() idx=%d\n", msync->shm_idx );
+-            mutex->tid = ~0;
+-            mutex->count = 0;
+             signal_all ( msync->shm_idx, (int *)mutex );
+         }
+     }

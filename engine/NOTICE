@@ -1,0 +1,132 @@
+Arclight is licensed under LGPL-2.1-or-later. This build replaces the WineCX
+Darwin loader and parts of the server (protocol 1814), ntdll's Unix side,
+and the Windows XInput libraries. It links the remaining WineCX objects.
+Upstream source and build instructions are pinned in scripts/bootstrap.sh.
+
+WineCX, 9f3f6447844add700bc0dde650e4f398fd5f69ab
+https://github.com/dappermint/winecx/tree/9f3f6447844add700bc0dde650e4f398fd5f69ab
+Copyright (c) 1993-2026 the Wine project authors (see the file AUTHORS
+for a complete list)
+
+Arclight replaces the region implementation, string atom table, USER and
+NT handle tables, monitor geometry, DPI mapping, timeout queue, server wait
+selection, MSync waiter registry, slot operations, shared page addressing,
+waitable timers,
+DLL load order, file open timeout handling and XInput controller translation.
+Process hooks record lifetime events.
+WineCX's shared memory layout, protocol and callback dispatch are preserved.
+The complete changes are in crates, engine, and scripts.
+
+loader/main.c: Copyright (C) 2000 Alexandre Julliard
+dlls/ntdll/unix/loadorder.c: Copyright 1999 Bertho Stultiens
+                             Copyright 2003 Alexandre Julliard
+loader/main.h: Copyright (C) 2004 Mike McCormack for CodeWeavers
+               Copyright (C) 2004 Alexandre Julliard
+server/handle.c: Copyright (C) 1998 Alexandre Julliard
+server/thread.c: Copyright (C) 1998 Alexandre Julliard
+server/timer.c: Copyright (C) 1999 Alexandre Julliard
+server/msync.c and dlls/ntdll/unix/msync.c:
+               Copyright (C) 2018 Zebediah Figura
+               Copyright (C) 2023 Marc-Aurel Zent
+dlls/xinput1_3/main.c: Copyright 2008 Andrew Fenn
+                       Copyright 2018 Aric Stewart
+                       Copyright 2021 Remi Bernon for CodeWeavers
+
+server/atom.c: Copyright (C) 1999, 2000 Alexandre Julliard
+               Copyright (C) 2000 Turchanov Sergei
+server/user.c: Copyright (C) 2001 Alexandre Julliard
+server/window.c: Copyright (C) 2001 Alexandre Julliard
+server/fd.c: Copyright (C) 2000, 2003 Alexandre Julliard
+server/mach.c: Copyright (C) 1999, 2006 Alexandre Julliard
+               Copyright (C) 2006 Ken Thomases for CodeWeavers
+
+Wine is free software; you can redistribute it and/or modify it under
+the terms of the GNU Lesser General Public License as published by the
+Free Software Foundation; either version 2.1 of the License, or (at
+your option) any later version.
+
+This program is distributed in the hope that it will be useful, but
+WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+Lesser General Public License for more details.
+
+A copy of the GNU Lesser General Public License is included in the
+Wine distribution in the file COPYING.LIB. If you did not receive this
+copy, write to the Free Software Foundation, Inc., 51 Franklin St,
+Fifth Floor, Boston, MA 02110-1301, USA.
+
+
+Original attribution and notices for server/region.c follow.
+/*
+ * Server-side region objects. Based on the X11 implementation.
+ *
+ * Copyright 1993, 1994, 1995, 2004 Alexandre Julliard
+ * Modifications and additions: Copyright 1998 Huw Davies
+ *					  1999 Alex Korobka
+ *
+ * This library is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation; either
+ * version 2.1 of the License, or (at your option) any later version.
+ *
+ * This library is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with this library; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
+ *
+ * Note:
+ *  This is a simplified version of the code, without all the explanations.
+ *  Check the equivalent GDI code to make sense of it.
+ */
+
+/************************************************************************
+
+Copyright (c) 1987, 1988  X Consortium
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL THE
+X CONSORTIUM BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN
+AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+Except as contained in this notice, the name of the X Consortium shall not be
+used in advertising or otherwise to promote the sale, use or other dealings
+in this Software without prior written authorization from the X Consortium.
+
+
+Copyright 1987, 1988 by Digital Equipment Corporation, Maynard, Massachusetts.
+
+			All Rights Reserved
+
+Permission to use, copy, modify, and distribute this software and its
+documentation for any purpose and without fee is hereby granted,
+provided that the above copyright notice appear in all copies and that
+both that copyright notice and this permission notice appear in
+supporting documentation, and that the name of Digital not be
+used in advertising or publicity pertaining to distribution of the
+software without specific, written prior permission.
+
+DIGITAL DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTWARE, INCLUDING
+ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS, IN NO EVENT SHALL
+DIGITAL BE LIABLE FOR ANY SPECIAL, INDIRECT OR CONSEQUENTIAL DAMAGES OR
+ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
+WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
+ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS
+SOFTWARE.
+
+************************************************************************/

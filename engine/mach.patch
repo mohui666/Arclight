@@ -1,0 +1,12 @@
+--- a/server/mach.c
++++ b/server/mach.c
+@@ -52,7 +52,8 @@
+ 
+ void sigchld_callback(void)
+ {
+-    assert(0);  /* should never be called on MacOS */
++    /* The Mac server tracks clients through Mach ports, not SIGCHLD.
++       There is no process bookkeeping to run for a stray notification. */
+ }
+ 
+ static void mach_set_error(kern_return_t mach_error)

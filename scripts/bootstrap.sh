@@ -1,0 +1,66 @@
+#!/bin/bash
+# Build the pinned Unix compatibility components and Windows PE libraries.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+root="$PWD"
+source scripts/flags.sh
+jobs="${JOBS:-3}"
+export PATH="$root/.work/host/bin:$HOME/.cargo/bin:$PATH"
+mkdir -p .work/cxbuild
+for tool in clang make rustup cargo shasum perl curl x86_64-w64-mingw32-g++ i686-w64-mingw32-g++ node swiftc; do
+    command -v "$tool" >/dev/null || { echo "缺少 $tool" >&2; exit 1; }
+done
+if ! rustup target list --installed | grep -qx x86_64-apple-darwin; then
+    rustup target add x86_64-apple-darwin
+fi
+if ! cargo fetch --locked --offline --target aarch64-apple-darwin --target x86_64-apple-darwin >/dev/null 2>&1; then
+    cargo fetch --locked --target aarch64-apple-darwin --target x86_64-apple-darwin
+fi
+if ! cargo tree --locked --offline --target x86_64-pc-windows-gnu -p arc-window >/dev/null 2>&1; then
+    cargo tree --locked --target x86_64-pc-windows-gnu -p arc-window >/dev/null
+fi
+cd .work
+fetch() {
+    local digest="$1" path="$2" url="$3"
+    if [ ! -f "$path" ]; then
+        curl --fail --location --retry 3 --proto '=https' --proto-redir '=https' -o "$path.part" "$url"
+        printf '%s  %s\n' "$digest" "$path.part" | shasum -a 256 --check
+        mv "$path.part" "$path"
+    fi
+    printf '%s  %s\n' "$digest" "$path" | shasum -a 256 --check
+}
+rev=9f3f6447844add700bc0dde650e4f398fd5f69ab
+fetch a248a69e794b0dcfc86fea82dc5b67070611ca285e5033c9cba1fd4f56fd6a6b winecx.tar.gz \
+    "https://codeload.github.com/dappermint/winecx/tar.gz/$rev"
+if [ ! -f cx/configure ]; then
+    mkdir -p cx
+    tar -xzf winecx.tar.gz --strip-components 1 -C cx
+fi
+grep -Eq '^#define SERVER_PROTOCOL_VERSION +1814$' cx/include/wine/server_protocol.h
+fetch d72b0728a315ab25ad43123b89baa2ab6fd7c335a43f737213685d29fd2aa4fe sdl2.zip \
+    "https://github.com/libsdl-org/SDL/releases/download/release-2.32.10/SDL2-2.32.10-win32-x86.zip"
+mkdir -p cxbuild/arc
+unzip -p sdl2.zip SDL2.dll >cxbuild/arc/SDL2.dll
+unzip -p sdl2.zip README-SDL.txt >cxbuild/arc/README-SDL.txt
+if [ ! -x host/bin/bison ]; then
+    fetch 9bba0214ccf7f1079c5d59210045227bcf619519840ebfa80cd3849cff5a5bf2 bison.tar.xz \
+        https://ftp.gnu.org/gnu/bison/bison-3.8.2.tar.xz
+    tar -xf bison.tar.xz
+    ( cd bison-3.8.2
+      ./configure --prefix="$root/.work/host" --disable-nls
+      make -j"$jobs" install )
+fi
+cd cxbuild
+if [ ! -f Makefile ]; then
+    ../cx/configure --host=x86_64-apple-darwin --build=x86_64-apple-darwin \
+      --enable-win64 --disable-tests --without-x --without-freetype \
+      CC="clang -arch x86_64" CFLAGS="-O2 -g0"
+fi
+make -j"$jobs" server/wineserver
+cd "$root"
+scripts/server.sh
+scripts/loader.sh
+scripts/ntdll.sh
+scripts/xinput.sh
+scripts/probe.sh
+cargo build -j"$jobs" --release --offline --locked -p arclight

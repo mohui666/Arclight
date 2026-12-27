@@ -1,0 +1,26 @@
+--- process.c
++++ process.c
+@@ -95,6 +95,7 @@
+ static void process_poll_event( struct fd *fd, int event );
+ static struct list *process_get_kernel_obj_list( struct object *obj );
+ static void process_destroy( struct object *obj );
++extern void arc_process_event(unsigned int, int, const WCHAR *, unsigned int, int);
+ static void terminate_process( struct process *process, struct thread *skip, int exit_code );
+ 
+ static const struct object_ops process_ops =
+@@ -1079,6 +1080,7 @@
+ {
+     assert( list_empty( &process->thread_list ));
+     process->end_time = current_time;
++    if (!process->is_system) arc_process_event(process->id, 0, process->image, process->imagelen, process->exit_code);
+     close_process_desktop( process );
+     process->winstation = 0;
+     process->desktop = 0;
+@@ -1590,6 +1592,7 @@
+     process->peb = req->peb;
+ 
+     process->start_time = current_time;
++    if (!process->is_system) arc_process_event(process->id, 1, process->image, process->imagelen, 0);
+ 
+     init_process_tracing( process );
+     generate_startup_debug_events( process );
